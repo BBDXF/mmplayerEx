@@ -11,6 +11,12 @@ const KEYS = [
   ["Ctrl+Up", "volup"], ["Ctrl+Down", "voldown"], ["Ctrl+F", "search"], ["M", "mute", true], ["L", "lyrics", true], ["Ctrl+M", "mode"],
 ];
 export const SHORTCUTS = KEYS.map((k) => k[0]);
+/** action id of a chord by name (-1 when unknown); the fullscreen video overlay
+ * rebinds Space/Left/Right while shown and restores them on hide (video.ts) */
+export const chordId = (chord: string) => {
+  const i = KEYS.findIndex((k) => k[0] === chord);
+  return i < 0 ? -1 : BASE + i;
+};
 
 /** ctx: {searchNode, goAll()}. Returns run(name). */
 export function init({ searchNode, goAll, toggleLyrics }: { searchNode: ui.TextField; goAll: () => void; toggleLyrics: () => void }) {

@@ -7,6 +7,7 @@ import type { PlayerState, PlayMode, Track } from "./model.js";
 import { cfg, saveConfigSoon, loadQueue, saveQueueSoon, saveConfig, saveQueue } from "./config.js";
 import { ensureTrack } from "./library.js";
 import { isOnline, onlineTrack, onlineMapOf, loadOnlineMap } from "./online.js";
+import * as video from "./video.js";
 import * as plugins from "./plugins.js";
 import * as S from "./store.js";
 import { batch } from "drawgui/reactive";
@@ -217,6 +218,7 @@ function startOnline(t: Track, startAt: number, gen: number) {
 
 function onEnded() {
   pl.errors = 0;
+  video.hide(); // the next track (if any) re-shows the overlay via playIndex0
   if (pl.mode === "one") return playIndex(pl.cur);
   if (pl.cur + 1 < pl.queue.length) return playIndex(pl.cur + 1);
   if (pl.mode === "loop" || pl.mode === "shuffle") {
@@ -253,6 +255,10 @@ function playIndex0(i: number, startAt = 0) {
   }
   dbg("loadfile " + t.path);
   setHeaders([]);
+  // local video files get the fullscreen overlay; anything else hides it
+  // (online sources: MVP is audio-only)
+  if (video.isVideoPath(t.path)) video.show(t);
+  else video.hide();
   try {
     mpv.command(startAt > 0 ? ["loadfile", t.path, "replace", "-1", "start=" + startAt] : ["loadfile", t.path]);
     mpv.setProperty("pause", false);
@@ -409,6 +415,7 @@ export function clearQueue() {
   touchTrack();
 }
 function stop0() {
+  video.hide();
   try { mpv.command(["stop"]); } catch (e) {}
   pl.loaded = false;
   pl.paused = true;

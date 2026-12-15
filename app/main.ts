@@ -25,6 +25,7 @@ import * as P from "./player.js";
 import * as now from "./now.js";
 import * as settings from "./settings.js";
 import * as shortcuts from "./shortcuts.js";
+import * as video from "./video.js";
 import * as media from "./media.js";
 import * as lyricsrc from "./lyricsrc.js";
 import { loadLyrics, dropLyrics } from "./lyrics.js";
@@ -116,6 +117,8 @@ function toggleLyrics() {
   else nowPage.setLyrics(!nowPage.isShown());
 }
 const run = shortcuts.init({ searchNode: n.search, goAll, toggleLyrics });
+// fullscreen video overlay on top of the window root (player.ts show/hide it per track)
+video.create({ root: n.root });
 ui.on(n.search, "text_changed", () => {
   if (searchT !== null) clearTimeout(searchT);
   searchT = setTimeout(() => ((searchT = null), store.set({ search: ui.getText(n.search).trim() })), 60);
