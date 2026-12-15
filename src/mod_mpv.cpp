@@ -11,6 +11,9 @@
 //   mpv.getProperty(name)           JS value (via MPV_FORMAT_NODE), null when unavailable
 //   mpv.observe(name)               property-change events for it
 //   mpv.onEvent(fn)                 fn({event, ...}) on the main thread
+//   mpv.renderToFile({w,h,format,path})   dump one SW-rendered frame (raw RGBA)
+//   mpv.renderVideoFrame({w,h,format})    one SW frame as {buf:ArrayBuffer,w,h}
+//                                        ({frame:false} when no video frame is ready)
 //   mpv.destroy()
 // Events: {event:"property-change", name, value} | {event:"end-file", reason, error?}
 //         | {event:"file-loaded"|"start-file"|"idle"|"shutdown"|"seek"|"playback-restart"}
@@ -135,7 +138,8 @@ struct State {
   double pending_value = 0;
   bool has_pending = false;
   uint64_t next_ud = 1;
-  mpv_render_context* render = nullptr;  // SW render context; owned, freed on destroy
+  mpv_render_context* render = nullptr;  // SW render context; owned, freed on destroy (shared by renderToFile / renderVideoFrame)
+  std::vector<unsigned char> video_buf;  // persistent frame buffer for renderVideoFrame (resized, reused)
 };
 State g;
 
@@ -205,8 +209,11 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   mpv_handle* h = g_api.create();
   if (!h) return JS_ThrowInternalError(ctx, "mpv_create failed");
   std::vector<std::pair<std::string, std::string>> opts = {
-      {"config", "no"},          {"terminal", "no"},        {"idle", "yes"}, {"vid", "no"},
-      {"audio-display", "no"},   {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}};
+      {"config", "no"},          {"terminal", "no"},        {"idle", "yes"}, {"vid", "auto"},
+      {"vo", "libmpv"},          {"audio-display", "no"},   {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}};
+  // vid=auto + vo=libmpv: the SW render VO is always ready (video frames for the fullscreen
+  // overlay); audio tracks have no video stream so they are unaffected (aud/ao are independent).
+  // mpv.create() opts from JS still override (env / MMPLAYER_VIDEO_DUMP probes).
   if (argc > 0 && JS_IsObject(argv[0])) {
     JSPropertyEnum* tab = nullptr;
     uint32_t n = 0;
@@ -247,6 +254,20 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   }
   g.h = h;
   g.wake_app = app;
+  // Create the SW render context right away: vo=libmpv fails to initialize
+  // ("No render context set") when the context only appears after the VO starts.
+  // renderToFile / renderVideoFrame reuse it via ensure_render_ctx(); a libmpv
+  // without the render symbols (audio-only profile) keeps g.render null and the
+  // two render functions report the gap when called.
+  if (g_api.render_context_create) {
+    const char* api = "sw";  // MPV_RENDER_API_TYPE_SW
+    mpv_render_param create_params[] = {
+        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(api)},
+        {MPV_RENDER_PARAM_INVALID, nullptr},
+    };
+    const int e = g_api.render_context_create(&g.render, g.h, create_params);
+    if (e < 0 || !g.render) g.render = nullptr;  // non-fatal: reported by renderToFile / renderVideoFrame
+  }
   if (const char* dbg = std::getenv("MMPLAYER_DEBUG"); dbg && *dbg && std::strcmp(dbg, "0") != 0) g_api.request_log_messages(h, "v"); // verbose under MMPLAYER_DEBUG: shows the network open / proxy / TLS steps
   else g_api.request_log_messages(h, "warn");
   g_api.set_wakeup_callback(h, wakeup_cb, nullptr);
@@ -343,10 +364,38 @@ void destroy_player() {
   g_api.set_wakeup_callback(g.h, nullptr, nullptr);
   g.wake_app = nullptr;
   if (g.render && g_api.render_context_free) { g_api.render_context_free(g.render); g.render = nullptr; }
+  g.video_buf.clear();
+  g.video_buf.shrink_to_fit();
   mpv_handle* h = g.h;
   g.h = nullptr;
   g_api.terminate_destroy(h);
   g.has_pending = false;
+}
+
+// Create the SW render context once, on the main thread, before the VO is created.
+// Shared by renderToFile / renderVideoFrame; lives until destroy_player().
+// JS_UNDEFINED = ok, exception value = failure.
+JSValue ensure_render_ctx(JSContext* ctx) {
+  if (g.render) return JS_UNDEFINED;
+  const char* api = "sw";  // MPV_RENDER_API_TYPE_SW
+  mpv_render_param create_params[] = {
+      {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(api)},
+      {MPV_RENDER_PARAM_INVALID, nullptr},
+  };
+  const int e = g_api.render_context_create(&g.render, g.h, create_params);
+  if (e < 0 || !g.render) return throw_mpv(ctx, "render_context_create", e);
+  return JS_UNDEFINED;
+}
+
+// String property (optional or required): returns a newly allocated C string
+// (free with JS_FreeCString) or null when absent. JS_ToCString(JS_UNDEFINED)
+// yields "undefined" rather than null, so guard undefined/null explicitly.
+const char* js_opt_cstr(JSContext* ctx, JSValueConst obj, const char* name) {
+  JSValue v = JS_GetPropertyStr(ctx, obj, name);
+  const char* s = nullptr;
+  if (!JS_IsUndefined(v) && !JS_IsNull(v)) s = JS_ToCString(ctx, v);
+  JS_FreeValue(ctx, v);
+  return s;
 }
 
 JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -355,7 +404,6 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
     return JS_ThrowInternalError(ctx, "render not available: libmpv has no video (SW render) support");
   if (argc < 1 || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "mpv.renderToFile({w,h,format,path})");
   int w = 0, h = 0;
-  const char* format = "rgb0";  // "rgb0" | "bgr0" | "0bgr" | "0rgb"
   std::string path;
   JSValue vw = JS_GetPropertyStr(ctx, argv[0], "w");
   JSValue vh = JS_GetPropertyStr(ctx, argv[0], "h");
@@ -363,10 +411,12 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
   JS_ToInt32(ctx, &h, vh);
   JS_FreeValue(ctx, vw);
   JS_FreeValue(ctx, vh);
-  JSValue vf = JS_GetPropertyStr(ctx, argv[0], "format");
-  if (const char* fs = JS_ToCString(ctx, vf)) { format = fs; JS_FreeCString(ctx, fs); }
-  JS_FreeValue(ctx, vf);
-  if (const char* ps = JS_ToCString(ctx, JS_GetPropertyStr(ctx, argv[0], "path"))) { path = ps; JS_FreeCString(ctx, ps); }
+  const char* fmt_alloc = js_opt_cstr(ctx, argv[0], "format");
+  std::string fmt_s = fmt_alloc ? fmt_alloc : "rgb0";  // "rgb0" | "bgr0" | "0bgr" | "0rgb"
+  if (fmt_alloc) JS_FreeCString(ctx, fmt_alloc);
+  const char* path_alloc = js_opt_cstr(ctx, argv[0], "path");
+  if (path_alloc) { path = path_alloc; JS_FreeCString(ctx, path_alloc); }
+  const char* format = fmt_s.c_str();  // fmt_s outlives render_params (same scope)
   if (w <= 0 || h <= 0 || path.empty())
     return JS_ThrowTypeError(ctx, "mpv.renderToFile needs positive {w,h} and a path");
   const int bpp = 4;
@@ -374,15 +424,7 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
   std::vector<unsigned char> buf(static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(bpp));
 
   // Create the SW render context once, on the main thread, before the VO is created.
-  if (!g.render) {
-    const char* api = "sw";  // MPV_RENDER_API_TYPE_SW
-    mpv_render_param create_params[] = {
-        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(api)},
-        {MPV_RENDER_PARAM_INVALID, nullptr},
-    };
-    const int e = g_api.render_context_create(&g.render, g.h, create_params);
-    if (e < 0 || !g.render) return throw_mpv(ctx, "render_context_create", e);
-  }
+  if (JS_IsException(ensure_render_ctx(ctx))) return JS_EXCEPTION;
   int sz[2] = {w, h};
   size_t str = static_cast<size_t>(stride);
   int block = 0;  // BLOCK_FOR_TARGET_TIME=0: don't wait on audio clock inside render
@@ -422,6 +464,70 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
   return JS_NewInt64(ctx, static_cast<int64_t>(buf.size()));
 }
 
+// mpv.renderVideoFrame({w,h,format?}) -> {buf: ArrayBuffer, w, h} | {frame: false}
+// One SW-rendered frame of the currently loaded video into the persistent
+// g.video_buf (copied out, so the caller may keep / reuse the buffer). Called
+// from the main-thread frame loop (~30 Hz) while the fullscreen overlay is up.
+// {frame:false} = no frame ready yet (audio track, or decoder still starting);
+// only real render errors throw.
+JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (!g.h) return JS_ThrowInternalError(ctx, "mpv not created");
+  if (!g_api.render_context_render)
+    return JS_ThrowInternalError(ctx, "render not available: libmpv has no video (SW render) support");
+  if (!g_api.render_context_update)
+    return JS_ThrowInternalError(ctx, "render not available: libmpv has no mpv_render_context_update");
+  if (argc < 1 || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "mpv.renderVideoFrame({w,h,format?})");
+  int w = 0, h = 0;
+  JSValue vw = JS_GetPropertyStr(ctx, argv[0], "w");
+  JSValue vh = JS_GetPropertyStr(ctx, argv[0], "h");
+  JS_ToInt32(ctx, &w, vw);
+  JS_ToInt32(ctx, &h, vh);
+  JS_FreeValue(ctx, vw);
+  JS_FreeValue(ctx, vh);
+  const char* fmt_alloc = js_opt_cstr(ctx, argv[0], "format");
+  std::string fmt_s = fmt_alloc ? fmt_alloc : "rgb0";  // "rgb0" (RGBA) | "bgr0" | "0bgr" | "0rgb"
+  if (fmt_alloc) JS_FreeCString(ctx, fmt_alloc);
+  const char* format = fmt_s.c_str();  // fmt_s outlives render_params (same scope)
+  if (w <= 0 || h <= 0) return JS_ThrowTypeError(ctx, "mpv.renderVideoFrame needs positive {w,h}");
+  if (JS_IsException(ensure_render_ctx(ctx))) return JS_EXCEPTION;
+  const size_t len = static_cast<size_t>(w) * static_cast<size_t>(h) * 4;
+  g.video_buf.resize(len);  // persistent; resized in place across frames
+  int sz[2] = {w, h};
+  size_t str = static_cast<size_t>(w) * 4;
+  int block = 0;  // BLOCK_FOR_TARGET_TIME=0: don't wait on the audio clock inside render
+  mpv_render_param render_params[] = {
+      {MPV_RENDER_PARAM_SW_SIZE, sz},
+      {MPV_RENDER_PARAM_SW_FORMAT, const_cast<char*>(format)},
+      {MPV_RENDER_PARAM_SW_STRIDE, &str},
+      {MPV_RENDER_PARAM_SW_POINTER, g.video_buf.data()},
+      {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+      {MPV_RENDER_PARAM_INVALID, nullptr},
+  };
+  // Poll until a frame is ready (bounded ~40 rounds; the main loop also pumps
+  // mpv events between calls). wait_event(0) drains the queue between rounds so
+  // the VO can deliver frames.
+  bool got_frame = false;
+  for (int i = 0; i < 40 && !got_frame; ++i) {
+    const uint64_t flags = g_api.render_context_update(g.render);
+    if (flags & MPV_RENDER_UPDATE_FRAME) {
+      const int re = g_api.render_context_render(g.render, render_params);
+      if (re < 0) return throw_mpv(ctx, "render", re);
+      got_frame = true;
+      break;
+    }
+    g_api.wait_event(g.h, 0);
+  }
+  JSValue o = JS_NewObject(ctx);
+  if (got_frame) {
+    JS_SetPropertyStr(ctx, o, "buf", JS_NewArrayBufferCopy(ctx, g.video_buf.data(), len));
+    JS_SetPropertyStr(ctx, o, "w", JS_NewInt32(ctx, w));
+    JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, h));
+  } else {
+    JS_SetPropertyStr(ctx, o, "frame", JS_NewBool(ctx, 0));
+  }
+  return o;
+}
+
 JSValue js_destroy(JSContext*, JSValueConst, int, JSValueConst*) {
   destroy_player();
   return JS_UNDEFINED;
@@ -433,7 +539,8 @@ const struct {
   int arity;
 } kFns[] = {{"create", js_create, 1},          {"command", js_command, 1},  {"setProperty", js_set_property, 2},
             {"getProperty", js_get_property, 1}, {"observe", js_observe, 1}, {"onEvent", js_on_event, 1},
-            {"renderToFile", js_render_to_file, 1}, {"destroy", js_destroy, 0}};
+            {"renderToFile", js_render_to_file, 1}, {"renderVideoFrame", js_render_video_frame, 1},
+            {"destroy", js_destroy, 0}};
 
 int mpv_init_module(JSContext* ctx, JSModuleDef* m) {
   for (const auto& f : kFns) {

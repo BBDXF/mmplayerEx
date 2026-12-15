@@ -6,6 +6,10 @@ declare module "mpv" {
   export function getProperty(name: string): any;
   export function observe(name: string): any;
   export function onEvent(cb: (ev: any) => void): void;
+  /** one SW-rendered frame as raw RGBA to `path`; returns the byte count */
+  export function renderToFile(o: { w: number; h: number; format?: string; path: string }): any;
+  /** one SW-rendered frame: {buf, w, h}, or {frame: false} when no frame is ready yet */
+  export function renderVideoFrame(o: { w: number; h: number; format?: string }): { buf: ArrayBuffer; w: number; h: number } | { frame: false };
   export function destroy(): void;
 }
 declare module "http" {
