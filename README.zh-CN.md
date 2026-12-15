@@ -17,7 +17,7 @@
 平台：Linux x64、Windows x64（Windows 基本功能已在真机验证）。无原生对话框时“打开文件夹”回退为内置浏览器（`MMPLAYER_FORCE_FALLBACK=1` 强制使用）。
 
 ## 构建（Linux）
-需要：cmake ≥ 3.20、ninja/make、g++（C++20）、libcurl 开发包（`libcurl4-openssl-dev`）、python3、运行时 SDL3 ≥ 3.2（`libsdl3-dev`，或用 `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` 指向自编译版本），以及 libmpv 需要的 libpulse/libpipewire。
+需要：cmake ≥ 3.20、ninja/make、g++（C++20）、libcurl 开发包（`libcurl4-openssl-dev`）、python3、运行时 SDL3 ≥ 3.2（`libsdl3-dev`，或用 `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` 指向自编译版本），以及 libmpv 需要的 libpulse/libpipewire。video profile 的 libmpv 运行时另需 libva/libva-drm/libdrm/libdisplay-info（VA-API 硬件解码；主流桌面发行版均已自带）。
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build

@@ -23,6 +23,7 @@ Platforms: Linux x64, Windows x64 (Windows basics verified on a real machine). "
 ## Build (Linux)
 Needs: cmake ≥ 3.20, ninja/make, g++ (C++20), libcurl dev (`libcurl4-openssl-dev`), python3, system SDL3 ≥ 3.2 at runtime
 (`libsdl3-dev`; or `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` to your own build), and libpulse/libpipewire runtime libs for libmpv.
+The video-profile libmpv additionally needs libva/libva-drm/libdrm/libdisplay-info at runtime (VA-API hardware decode; mainstream desktop installs have them).
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
