@@ -507,11 +507,18 @@ JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueCon
   // mpv events between calls). wait_event(0) drains the queue between rounds so
   // the VO can deliver frames.
   bool got_frame = false;
+  const char* render_err = nullptr;
   for (int i = 0; i < 40 && !got_frame; ++i) {
     const uint64_t flags = g_api.render_context_update(g.render);
     if (flags & MPV_RENDER_UPDATE_FRAME) {
       const int re = g_api.render_context_render(g.render, render_params);
-      if (re < 0) return throw_mpv(ctx, "render", re);
+      if (re < 0) {
+        // Do NOT throw: JS_ThrowInternalError is uncatchable in quickjs-ng 0.18
+        // (quickjs.h:859) and would escape video.ts's tick() try/catch and kill the
+        // whole app. Report the error in-band so the frame loop can stop cleanly.
+        render_err = g_api.error_string(re);
+        break;
+      }
       got_frame = true;
       break;
     }
@@ -524,6 +531,7 @@ JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueCon
     JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, h));
   } else {
     JS_SetPropertyStr(ctx, o, "frame", JS_NewBool(ctx, 0));
+    if (render_err) JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, render_err));
   }
   return o;
 }

@@ -76,7 +76,11 @@ export function create(n: { root: ui.Node }): VideoUi {
       console.log("video overlay: renderVideoFrame failed: " + (e as Error).message);
       return;
     }
-    if (!f || f.frame === false) return; // no frame yet (decoder starting / audio-only track)
+    if (!f) return;
+    if (f.frame === false) {
+      if (f.error) { broken = true; console.log("video overlay: renderVideoFrame error: " + f.error); }
+      return; // no frame yet (decoder starting / audio-only track) or a hard render error
+    }
     image.setImageRGBA(f.buf, f.w, f.h, f.w * 4, FMT_RGBA8888);
   }
 
