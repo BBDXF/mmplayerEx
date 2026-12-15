@@ -6,20 +6,20 @@
 
 set(MMPLAYER_DEPS_DIR "${CMAKE_BINARY_DIR}/deps" CACHE PATH "Download/extract cache for pinned deps")
 
-set(DG_VER "0.6.1")
-set(DG_TAG "v0.6.1")
-set(MMPV_TAG "v0.1.0")
+set(DG_VER "0.6.2")
+set(DG_TAG "v0.6.2")
+set(MMPV_TAG "v0.1.3")
 
 if(WIN32)
   set(DG_PKG "drawgui-${DG_VER}-windows-x64.zip")
-  set(DG_SHA "bf805e25b2c40cff0518cc473b770eac76cb39808232277d918aba908b843f9e")
-  set(MMPV_PKG "libmmpv-music-win-x86_64-net.zip")
-  set(MMPV_SHA "e08d77f25846b0b5dcbef9ada362f02af38976d292adf9022752e709fab3af5a")
+  set(DG_SHA "9d26011fab65dd809afba02a9c00afcd86df323dc4cd983adc24aed99fc3f65b")
+  set(MMPV_PKG "libmmpv-video-win-x86_64.zip")
+  set(MMPV_SHA "eac6f9ed110fa1e63e56b5e99880929a5132e7e3b7a240c4e2ea35577f7996c7")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(DG_PKG "drawgui-${DG_VER}-linux-x64.tar.gz")
-  set(DG_SHA "5b258b8eea845cfd3b562bcf343cf279d194e6faf4c3bba7c2e1a3861d9e9cb6")
-  set(MMPV_PKG "libmmpv-music-linux-x86_64-net.tar.gz")
-  set(MMPV_SHA "6af3bdc0c12c1e8f8f78e013e9480ca0cfcc40d487be7f52f5b35841264ad121")
+  set(DG_SHA "b4797604c7d0bc2e385b6133c59370b872f485894d9ec3c7b9c1901ad3ad2d9f")
+  set(MMPV_PKG "libmmpv-video-linux-x86_64.tar.gz")
+  set(MMPV_SHA "76a5dfb348ad1eed126ddff5d122f75c7915e357adb25f74db0a584c4e92250e")
 else()
   message(FATAL_ERROR "mmplayer P1 supports Linux x64 and Windows x64 only")
 endif()
@@ -79,7 +79,7 @@ endif()
 
 endif()
 
-# --- libmmpv (music profile, network) -------------------------------------------
+# --- libmmpv (video profile: SW render + hardware decode for local video playback) -
 mmplayer_fetch(libmmpv "https://github.com/BBDXF/libmmpv/releases/download/${MMPV_TAG}/${MMPV_PKG}"
   "${MMPV_SHA}" "${MMPLAYER_DEPS_DIR}/libmmpv")
 file(GLOB _mp_roots LIST_DIRECTORIES TRUE "${MMPLAYER_DEPS_DIR}/libmmpv/*")
