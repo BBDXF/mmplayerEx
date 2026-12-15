@@ -1,9 +1,9 @@
 // Native module "mpv": a single libmpv client for the JS app.
 //
 // libmpv is loaded at runtime (dlopen / LoadLibrary) from MMPLAYER_LIBMPV, the
-// exe directory, or the system search path. Only include/mpv/client.h is needed
-// at build time; no import library, so MSVC can use the mingw-built
-// libmpv-2.dll without any .lib generation.
+// exe directory, or the system search path. include/mpv/client.h (+ render.h
+// for the SW render path) is needed at build time; no import library, so MSVC
+// can use the mingw-built libmpv-2.dll without any .lib generation.
 //
 //   mpv.create({opt: value, ...})   set options, mpv_initialize
 //   mpv.command([ "loadfile", path ])
@@ -18,6 +18,8 @@
 // mpv_wait_event(0) on the main thread (pump_mpv). "time-pos" is throttled to 4 Hz.
 #include <clocale>
 #include <mpv/client.h>
+#include <mpv/render.h>  // SW render API; symbols optional (video profile), header ships with every profile
+
 
 #include <atomic>
 #include <cstdlib>
@@ -51,6 +53,11 @@ struct Api {
   decltype(&mpv_error_string) error_string;
   decltype(&mpv_event_name) event_name;
   decltype(&mpv_request_log_messages) request_log_messages;
+  // render API (SW) — dlopen'd from a video-profile libmpv; null on audio-only builds.
+  decltype(&mpv_render_context_create) render_context_create;
+  decltype(&mpv_render_context_update) render_context_update;
+  decltype(&mpv_render_context_render) render_context_render;
+  decltype(&mpv_render_context_free) render_context_free;
 };
 
 Api g_api{};
@@ -108,6 +115,11 @@ bool load_api() {
   LOADSYM(event_name, "mpv_event_name")
   LOADSYM(request_log_messages, "mpv_request_log_messages")
 #undef LOADSYM
+  // render API symbols are optional: only video-profile libmpv (or audio+render) exports them.
+  g_api.render_context_create = reinterpret_cast<decltype(g_api.render_context_create)>(sym(lib, "mpv_render_context_create"));
+  g_api.render_context_update = reinterpret_cast<decltype(g_api.render_context_update)>(sym(lib, "mpv_render_context_update"));
+  g_api.render_context_render = reinterpret_cast<decltype(g_api.render_context_render)>(sym(lib, "mpv_render_context_render"));
+  g_api.render_context_free = reinterpret_cast<decltype(g_api.render_context_free)>(sym(lib, "mpv_render_context_free"));
   g_loaded = true;
   return true;
 }
@@ -123,6 +135,7 @@ struct State {
   double pending_value = 0;
   bool has_pending = false;
   uint64_t next_ud = 1;
+  mpv_render_context* render = nullptr;  // SW render context; owned, freed on destroy
 };
 State g;
 
@@ -329,10 +342,84 @@ void destroy_player() {
   if (!g.h) return;
   g_api.set_wakeup_callback(g.h, nullptr, nullptr);
   g.wake_app = nullptr;
+  if (g.render && g_api.render_context_free) { g_api.render_context_free(g.render); g.render = nullptr; }
   mpv_handle* h = g.h;
   g.h = nullptr;
   g_api.terminate_destroy(h);
   g.has_pending = false;
+}
+
+JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  if (!g.h) return JS_ThrowInternalError(ctx, "mpv not created");
+  if (!g_api.render_context_render)
+    return JS_ThrowInternalError(ctx, "render not available: libmpv has no video (SW render) support");
+  if (argc < 1 || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "mpv.renderToFile({w,h,format,path})");
+  int w = 0, h = 0;
+  const char* format = "rgb0";  // "rgb0" | "bgr0" | "0bgr" | "0rgb"
+  std::string path;
+  JSValue vw = JS_GetPropertyStr(ctx, argv[0], "w");
+  JSValue vh = JS_GetPropertyStr(ctx, argv[0], "h");
+  JS_ToInt32(ctx, &w, vw);
+  JS_ToInt32(ctx, &h, vh);
+  JS_FreeValue(ctx, vw);
+  JS_FreeValue(ctx, vh);
+  JSValue vf = JS_GetPropertyStr(ctx, argv[0], "format");
+  if (const char* fs = JS_ToCString(ctx, vf)) { format = fs; JS_FreeCString(ctx, fs); }
+  JS_FreeValue(ctx, vf);
+  if (const char* ps = JS_ToCString(ctx, JS_GetPropertyStr(ctx, argv[0], "path"))) { path = ps; JS_FreeCString(ctx, ps); }
+  if (w <= 0 || h <= 0 || path.empty())
+    return JS_ThrowTypeError(ctx, "mpv.renderToFile needs positive {w,h} and a path");
+  const int bpp = 4;
+  const int stride = w * bpp;
+  std::vector<unsigned char> buf(static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(bpp));
+
+  // Create the SW render context once, on the main thread, before the VO is created.
+  if (!g.render) {
+    const char* api = "sw";  // MPV_RENDER_API_TYPE_SW
+    mpv_render_param create_params[] = {
+        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(api)},
+        {MPV_RENDER_PARAM_INVALID, nullptr},
+    };
+    const int e = g_api.render_context_create(&g.render, g.h, create_params);
+    if (e < 0 || !g.render) return throw_mpv(ctx, "render_context_create", e);
+  }
+  int sz[2] = {w, h};
+  size_t str = static_cast<size_t>(stride);
+  int block = 0;  // BLOCK_FOR_TARGET_TIME=0: don't wait on audio clock inside render
+  mpv_render_param render_params[] = {
+      {MPV_RENDER_PARAM_SW_SIZE, sz},
+      {MPV_RENDER_PARAM_SW_FORMAT, const_cast<char*>(format)},
+      {MPV_RENDER_PARAM_SW_STRIDE, &str},
+      {MPV_RENDER_PARAM_SW_POINTER, buf.data()},
+      {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+      {MPV_RENDER_PARAM_INVALID, nullptr},
+  };
+  // Poll the render context until a video frame is ready (SW render requires update()).
+  // Bound the wait (~2 s at 5 ms poll) so a stalled/audio-only track fails fast instead of hanging.
+  bool got_frame = false;
+  const uint64_t kUpdateFrame = 1ull;  // MPV_RENDER_UPDATE_FRAME
+  for (int i = 0; i < 400 && !got_frame; ++i) {
+    if (!g_api.render_context_update) return JS_ThrowInternalError(ctx, "render not available: libmpv has no mpv_render_context_update");
+    const uint64_t flags = g_api.render_context_update(g.render);
+    if (flags & kUpdateFrame) {
+      const int re = g_api.render_context_render(g.render, render_params);
+      if (re < 0) return throw_mpv(ctx, "render", re);
+      got_frame = true;
+      break;
+    }
+  }
+  if (!got_frame) return JS_ThrowInternalError(ctx, "renderToFile: no video frame after poll (is the track video?)");
+
+  // Write raw RGBA (per format) to the file.
+  std::string out = path;
+  // Dump raw pixels; caller may append .rgb for PNG conversion later.
+  {
+    FILE* f = std::fopen(out.c_str(), "wb");
+    if (!f) return JS_ThrowInternalError(ctx, "renderToFile: cannot write %s", out.c_str());
+    std::fwrite(buf.data(), 1, buf.size(), f);
+    std::fclose(f);
+  }
+  return JS_NewInt64(ctx, static_cast<int64_t>(buf.size()));
 }
 
 JSValue js_destroy(JSContext*, JSValueConst, int, JSValueConst*) {
@@ -346,7 +433,7 @@ const struct {
   int arity;
 } kFns[] = {{"create", js_create, 1},          {"command", js_command, 1},  {"setProperty", js_set_property, 2},
             {"getProperty", js_get_property, 1}, {"observe", js_observe, 1}, {"onEvent", js_on_event, 1},
-            {"destroy", js_destroy, 0}};
+            {"renderToFile", js_render_to_file, 1}, {"destroy", js_destroy, 0}};
 
 int mpv_init_module(JSContext* ctx, JSModuleDef* m) {
   for (const auto& f : kFns) {

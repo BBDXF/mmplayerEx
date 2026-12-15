@@ -40,7 +40,11 @@ export const current = () => pl.queue[pl.cur] ?? null;
 let lastMpvError = "";
 export function init() {
   const ao = ui.env("MMPLAYER_AO"); // e.g. "null" for headless runs
-  mpv.create(ao ? { ao } : {});
+  const dump = ui.env("MMPLAYER_VIDEO_DUMP");
+  const vopt: Record<string, string> = {};
+  if (ao) vopt["ao"] = ao;
+  if (dump) { vopt["vid"] = "auto"; vopt["vo"] = "libmpv"; } // dump probe: select a video track and route it to the SW render API
+  mpv.create(vopt);
   mpv.setProperty("volume", pl.volume);
   mpv.setProperty("mute", pl.muted);
   // network resilience (local files unaffected); unsupported options are only logged
@@ -55,6 +59,19 @@ export function init() {
 }
 
 function onMpv(e: any) {
+  if (e.event === "file-loaded") {
+    // Video-frame dump probe (MMPLAYER_VIDEO_DUMP=path renders one SW frame after load).
+    const dump = ui.env("MMPLAYER_VIDEO_DUMP");
+    if (dump) {
+      setTimeout(() => {
+        try {
+          const n = mpv.renderToFile({ w: 320, h: 180, path: dump });
+          if (DEBUG || dump) console.log(`video-frame: ${dump} ${n} bytes`);
+        } catch (err) { console.log(`video-dump-failed: ${(err as Error).message}`); }
+      }, 600); // let the decoder produce the first frame
+    }
+    return;
+  }
   if (e.event === "log") {
     if (DEBUG) console.log(`mpv[${e.prefix}] ${e.level}: ${e.text.trimEnd()}`);
     if (e.level === "error" || e.level === "fatal") lastMpvError = e.text.trim();
