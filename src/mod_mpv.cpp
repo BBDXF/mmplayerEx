@@ -36,6 +36,7 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
+#include <unistd.h>  // access(), F_OK — /dev/dxg probe in setup_hwdec_env()
 #endif
 
 namespace mm {
@@ -127,6 +128,21 @@ bool load_api() {
   return true;
 }
 
+// Pick the VAAPI backend for hardware decode before libmpv loads. libmpv's vaapi
+// backend dlopen's libva lazily, which selects its driver from LIBVA_DRIVER_NAME.
+// On WSL2 there is no /dev/dri; the only VAAPI path to the GPU is the Mesa d3d12
+// backend over /dev/dxg (D3D passthrough), so point libva at it. overwrite=0 lets an
+// explicit LIBVA_DRIVER_NAME from the user/environment win. Plain Linux (Intel/AMD
+// iGPU) and Windows are untouched — libva / d3d11va resolve their own driver.
+void setup_hwdec_env() {
+#ifdef _WIN32
+  (void)0;  // d3d11va/dxva2 need no LIBVA_DRIVER_NAME.
+#else
+  if (std::getenv("LIBVA_DRIVER_NAME")) return;
+  if (::access("/dev/dxg", F_OK) == 0) ::setenv("LIBVA_DRIVER_NAME", "d3d12", 0);
+#endif
+}
+
 constexpr double kTimePosIntervalMs = 250;  // <= 4 Hz
 
 struct State {
@@ -199,6 +215,7 @@ JSValue make_prop_event(JSContext* ctx, const char* name, double v) {
 }
 
 JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  setup_hwdec_env();  // before libmpv/libva load (lazy dlopen): pick the VAAPI backend on WSL
   if (g.h) return JS_ThrowInternalError(ctx, "mpv already created");
   if (!load_api()) return JS_ThrowInternalError(ctx, "cannot load libmpv: %s", g_load_error.c_str());
   dg_app_t* app = host_app();
@@ -208,9 +225,19 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   std::setlocale(LC_NUMERIC, "C");
   mpv_handle* h = g_api.create();
   if (!h) return JS_ThrowInternalError(ctx, "mpv_create failed");
+#ifdef _WIN32
+  // d3d11va is the primary hwdec path on Windows; -copy = FFmpeg copyback to system
+  // RAM so the SW render VO stays valid. (nvdec-copy = the NVIDIA alternative.)
+  const char* kHwdec = "d3d11va-copy";
+#else
+  // VAAPI on Linux; -copy likewise. On WSL2 the d3d12 VAAPI backend is chosen via
+  // LIBVA_DRIVER_NAME=d3d12 (setup_hwdec_env()). JS opts below can still override hwdec.
+  const char* kHwdec = "vaapi-copy";
+#endif
   std::vector<std::pair<std::string, std::string>> opts = {
       {"config", "no"},          {"terminal", "no"},        {"idle", "yes"}, {"vid", "auto"},
-      {"vo", "libmpv"},          {"audio-display", "no"},   {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"}};
+      {"vo", "libmpv"},          {"audio-display", "no"},   {"input-default-bindings", "no"}, {"input-vo-keyboard", "no"},
+      {"hwdec", kHwdec}};
   // vid=auto + vo=libmpv: the SW render VO is always ready (video frames for the fullscreen
   // overlay); audio tracks have no video stream so they are unaffected (aud/ao are independent).
   // mpv.create() opts from JS still override (env / MMPLAYER_VIDEO_DUMP probes).
