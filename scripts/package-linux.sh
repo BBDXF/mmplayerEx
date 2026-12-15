@@ -9,7 +9,7 @@ OUT="$ROOT/dist/mmplayer-linux-x64"
 [ -x "$B/bin/mmplayer" ] || { echo "build first: cmake --build $B" >&2; exit 1; }
 
 DG="${DRAWGUI_PREFIX:-$(echo "$B"/deps/drawgui-pkg/*)}"  # DRAWGUI_PREFIX: package against a local drawgui install (MMPLAYER_DRAWGUI_LOCAL builds)
-MP="$(echo "$B"/deps/libmmpv/music-linux-x86_64-net)"
+MP="$(echo "$B"/deps/libmmpv/*)"                         # pinned libmmpv package (video-<target>); glob so the profile/target never goes stale
 
 find_sdl() {
   local d
