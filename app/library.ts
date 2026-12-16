@@ -2,7 +2,7 @@
 import { searchItems, warmItems } from "./search.js";
 import * as sys from "sys";
 import * as tags from "tags";
-import { norm, base, stem, join, isAudio, cmp, dbg, debounce } from "./util.js";
+import { norm, base, stem, join, isAudio, isVideo, cmp, dbg, debounce } from "./util.js";
 import type { Track, LibraryState, Group, GroupKind } from "./model.js";
 import * as S from "./store.js";
 import { libRev } from "./store.js";
@@ -161,7 +161,7 @@ export function scan(roots = cfg.folders) {
       for (const e of ents) {
         if (e.name.startsWith(".")) continue;
         if (e.dir) subs.push({ dir: join(d.dir, e.name), root: d.root, rel: d.rel ? d.rel + "/" + e.name : e.name });
-        else if (isAudio(e.name)) found.push({ path: join(d.dir, e.name), root: d.root, rel: d.rel, size: e.size, mtime: e.mtime });
+        else if (isAudio(e.name) || isVideo(e.name)) found.push({ path: join(d.dir, e.name), root: d.root, rel: d.rel, size: e.size, mtime: e.mtime });
       }
       for (let i = subs.length - 1; i >= 0; i--) stack.push(subs[i]);
     }

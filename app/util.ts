@@ -10,6 +10,10 @@ export const LOG = !!ui.env("MMPLAYER_LOG") && ui.env("MMPLAYER_LOG") !== "0";
 export const log = (m: string) => LOG && console.log("[log] " + m);
 export const IS_WIN = ui.env("OS") === "Windows_NT";
 export const AUDIO = new Set(["mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "ape", "wv", "mka", "wma", "aiff", "aif", "mp4"]);
+// Video containers played through the fullscreen overlay (video.ts). mp4/m4v can also be
+// audio-only; the library scan accepts the union of both sets, so a video file is never
+// filtered out just because its extension is not an audio one.
+export const VIDEO = new Set(["mp4", "mkv", "webm", "avi", "mov", "ts", "flv", "m4v"]);
 
 export const norm = (p: string) => {
   p = p.replace(/\\/g, "/").replace(/\/+/g, "/");
@@ -19,6 +23,7 @@ export const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export const ext = (n: string) => (n.includes(".") ? n.split(".").pop()!.toLowerCase() : "");
 export const stem = (n: string) => (n.includes(".") ? n.slice(0, n.lastIndexOf(".")) : n);
 export const isAudio = (n: string) => AUDIO.has(ext(n));
+export const isVideo = (n: string) => VIDEO.has(ext(n));
 export const home = () => norm(sys.getenv("HOME") ?? sys.getenv("USERPROFILE") ?? "/");
 export function parentOf(p: string) {
   p = norm(p);

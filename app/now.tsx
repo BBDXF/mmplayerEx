@@ -8,7 +8,7 @@ import * as CV from "./coverview.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
-import { fullscreen, toggleFullscreen } from "./video.js";
+import { fullscreen, toggleFullscreen, isVideoPath } from "./video.js";
 import * as LM from "./lyricmatch.js";
 import { ICON } from "./ctx.js";
 
@@ -16,12 +16,7 @@ export const SIZE = 320;
 const PAD = 5, ROW = 56, FOLLOW_PAUSE = 3000, CENTRE = 2;
 
 export const showLyrics = signal(true);
-const VIDEO_EXT = new Set(["mp4", "mkv", "webm", "avi", "mov", "ts", "flv", "m4v"]);
-const isVideoPathNow = () => {
-  const p = VM.track()?.path ?? "";
-  const i = p.lastIndexOf(".");
-  return i >= 0 && VIDEO_EXT.has(p.slice(i + 1).toLowerCase());
-};
+const isVideoPathNow = () => isVideoPath(VM.track()?.path ?? "");
 /** the playing track is a local video: the "now" page then shows the video overlay in the
  * content area (no cover/lyrics) and controls stay in the shared player bar. Derived from
  * the playing track, so a mixed queue switches sources seamlessly. */

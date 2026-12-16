@@ -27,7 +27,7 @@ import { dg } from "drawgui";
 import * as mpv from "mpv";
 import { signal, effect } from "drawgui/reactive";
 import { app, window, ICON, K, SYSTEM_FRAME } from "./ctx.js";
-import { DEBUG, ext, fmt } from "./util.js";
+import { DEBUG, ext, fmt, VIDEO } from "./util.js";
 import * as P from "./player.js";
 import { pl } from "./player.js";
 import * as S from "./store.js";
@@ -35,8 +35,7 @@ import * as VM from "./vm.js";
 import { chordId } from "./shortcuts.js";
 import type { Track } from "./model.js";
 
-const VIDEO_EXT = new Set(["mp4", "mkv", "webm", "avi", "mov", "ts", "flv", "m4v"]);
-export const isVideoPath = (p: string) => VIDEO_EXT.has(ext(p));
+export const isVideoPath = (p: string) => VIDEO.has(ext(p));
 
 // env-gated logging (MMPLAYER_LOG=1 or MMPLAYER_DEBUG); render errors and chord-bind
 // failures are diagnostics and always print.
@@ -158,7 +157,10 @@ export function create(n: { root: ui.Node }): VideoUi {
     },
   }));
 
-  // centred status text (loading / ended); grow=1 centres it between the two bars.
+  // centred status text (loading / ended); grow=1 centres it between the two bars. The box
+  // must stay in the layout even while the text is empty: layout drops !visible children,
+  // and losing the grow space would pull the fullscreen control bar up right under the top
+  // bar. The text getter renders nothing while empty, so there is nothing to hide.
   // onClick mirrors the bars wrapper's: while this box is visible it is the hit target
   // over the video, and clicks do not bubble to ancestors.
   const status = ui.box(bars, fx<ui.BoxProps>({
@@ -167,7 +169,6 @@ export function create(n: { root: ui.Node }): VideoUi {
     direction: "row",
     justify: "center",
     align: "center",
-    visible: () => statusText() !== "",
     onClick: () => P.togglePause(),
   }));
   ui.text(status, fx<ui.TextProps>({ class: "video-status", text: () => statusText() }));
@@ -364,6 +365,9 @@ export function create(n: { root: ui.Node }): VideoUi {
       activeSig.set(true);
       fsSig.set((dg.dg_window_get_state(window) & K.DG_WINDOW_STATE_FULLSCREEN) !== 0);
       bindChords();
+      image.set("visible", true); // hide() blanks the frame node; restore it, or a video
+      // reached after an audio track (prev/next back, EOF chain) would render frames into a
+      // hidden node and show nothing.
       clearFrame();
       if (!timer) timer = setInterval(tick, FRAME_MS);
       log("show() node=" + node.handle + " fullscreen=" + fsSig());

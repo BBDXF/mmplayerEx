@@ -6,7 +6,7 @@ import * as ui from "drawgui";
 import * as plugins from "./plugins.js";
 import { dg } from "drawgui";
 import * as sys from "sys";
-import { norm, isAudio, DEBUG } from "./util.js";
+import { norm, isAudio, isVideo, DEBUG } from "./util.js";
 import * as A from "./about.js";
 import { cfg, saveConfig, cli } from "./config.js";
 import { app, window, K, ICON, setVariant } from "./ctx.js";
@@ -160,7 +160,7 @@ export function addLibraryFolder(p: string) {
   else L.scan();
 }
 
-// --- drag and drop: folders join the library, audio files play ---------------------------------------------------------------
+// --- drag and drop: folders join the library, audio/video files play ---------------------------------------------------------------
 let dropped: string[] = [];
 ui.on(window, "drop_begin", () => (dropped = []));
 ui.on(window, "drop_file", (e) => {
@@ -170,7 +170,7 @@ ui.on(window, "drop_file", (e) => {
 export function handleDrop(paths: string[]) {
   if (S.view.peek().kind === "plugins") { void plgPage.importFiles(paths); return; }
   const dirs = paths.filter((p) => sys.isDir(p));
-  const files = paths.filter((p) => !sys.isDir(p) && isAudio(p));
+  const files = paths.filter((p) => !sys.isDir(p) && (isAudio(p) || isVideo(p)));
   if (dirs.length) dirs.forEach(addLibraryFolder);
   else if (files.length) P.playList(files.map((f) => L.ensureTrack(norm(f))), 0);
 }
