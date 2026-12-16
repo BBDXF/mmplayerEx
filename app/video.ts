@@ -237,7 +237,7 @@ export function create(n: { root: ui.Node }): VideoUi {
     class: "ghost video-btn",
     width: 36,
     height: 36,
-    icon: ico("open"),
+    icon: ico("full-screen-minimize"),
     tooltip: "退出全屏（Esc）",
     onActivate: () => toggleFs(),
   }));
@@ -393,7 +393,6 @@ export function create(n: { root: ui.Node }): VideoUi {
   effect(() => {
     if (activeSig() && S.view().kind === "now") {
       applyGeometry();
-      node.open(0, 0);
     } else {
       node.close();
     }
