@@ -4,6 +4,10 @@ import * as sys from "sys";
 
 export const DEBUG = !!ui.env("MMPLAYER_DEBUG") && ui.env("MMPLAYER_DEBUG") !== "0";
 export const dbg = (m: string) => DEBUG && console.log("[dbg] " + m);
+// Key-event log switch, independent of DEBUG: MMPLAYER_LOG=1 turns on lifecycle tracing
+// (player end-file/onEnded, video overlay show/hide ...). `dbg` stays the verbose debug tap.
+export const LOG = !!ui.env("MMPLAYER_LOG") && ui.env("MMPLAYER_LOG") !== "0";
+export const log = (m: string) => LOG && console.log("[log] " + m);
 export const IS_WIN = ui.env("OS") === "Windows_NT";
 export const AUDIO = new Set(["mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "ape", "wv", "mka", "wma", "aiff", "aif", "mp4"]);
 

@@ -2,7 +2,7 @@
 import * as ui from "drawgui";
 import * as mpv from "mpv";
 import * as sys from "sys";
-import { dbg, DEBUG, base, shuffleInPlace } from "./util.js";
+import { dbg, DEBUG, base, shuffleInPlace, log } from "./util.js";
 import type { PlayerState, PlayMode, Track } from "./model.js";
 import { cfg, saveConfigSoon, loadQueue, saveQueueSoon, saveConfig, saveQueue } from "./config.js";
 import { ensureTrack } from "./library.js";
@@ -90,8 +90,10 @@ function onMpv(e: any) {
       pl.paused = e.value === true;
     }
   } else if (e.event === "end-file" && (e.reason === "eof" || e.reason === "error") && tryRecover(e.reason)) {
+    log("player: end-file reason=" + e.reason + " tryRecover=true (return)");
     return;
   } else if (e.event === "end-file" && e.reason === "eof") {
+    log("player: end-file eof -> onEnded()");
     onEnded();
   } else if (e.event === "end-file" && e.reason === "error") {
     if (tryBackup()) return;
@@ -218,16 +220,29 @@ function startOnline(t: Track, startAt: number, gen: number) {
 
 function onEnded() {
   pl.errors = 0;
-  video.hide(); // the next track (if any) re-shows the overlay via playIndex0
-  if (pl.mode === "one") return playIndex(pl.cur);
-  if (pl.cur + 1 < pl.queue.length) return playIndex(pl.cur + 1);
-  if (pl.mode === "loop" || pl.mode === "shuffle") {
+  log("player: onEnded() mode=" + pl.mode + " cur=" + pl.cur + " queueLen=" + pl.queue.length);
+  // Work out what plays next BEFORE touching the overlay: playIndex0() shows/hides it
+  // itself (video -> video keeps the overlay open and show() early-returns; an audio
+  // track hides it), so a blind video.hide() here would close + reopen the popup on
+  // every loop and can flash the last frame during the rebuild.
+  let next = -1; // -1 = seq reached the end of the queue: playback stops
+  if (pl.mode === "one") next = pl.cur;
+  else if (pl.cur + 1 < pl.queue.length) next = pl.cur + 1;
+  else if (pl.mode === "loop" || pl.mode === "shuffle") {
     if (pl.mode === "shuffle" && pl.queue.length > 1) reshuffle(false);
-    return playIndex(0);
+    next = 0;
   }
-  pl.paused = true;
-  pl.loaded = false;
-  pl.pos = 0;
+  const nt = next >= 0 ? pl.queue[next] : null;
+  const nextIsVideo = !!nt && !isOnline(nt) && video.isVideoPath(nt.path);
+  log("player: onEnded() next=" + next + " nextIsVideo=" + nextIsVideo);
+  if (!nextIsVideo) video.hide(); // seq end, or the next track is audio/online: nothing re-shows it
+  if (next < 0) {
+    pl.paused = true;
+    pl.loaded = false;
+    pl.pos = 0;
+    return;
+  }
+  playIndex(next);
 }
 
 // --- playing --------------------------------------------------------------------------------------------
@@ -246,6 +261,7 @@ function playIndex0(i: number, startAt = 0) {
   const t = pl.queue[i];
   if (isOnline(t)) {
     try { mpv.command(["stop"]); } catch (e) {}
+    video.hide(); // online is audio-only (MVP): clear a video overlay left over from the previous track
     pl.loaded = false;
     dbg("resolve " + t.path);
     startOnline(t, startAt, gen);
@@ -257,8 +273,8 @@ function playIndex0(i: number, startAt = 0) {
   setHeaders([]);
   // local video files get the fullscreen overlay; anything else hides it
   // (online sources: MVP is audio-only)
-  if (video.isVideoPath(t.path)) video.show(t);
-  else video.hide();
+  if (video.isVideoPath(t.path)) { log("player: video.show() " + base(t.path)); video.show(t); }
+  else { log("player: video.hide() (audio track)"); video.hide(); }
   try {
     mpv.command(startAt > 0 ? ["loadfile", t.path, "replace", "-1", "start=" + startAt] : ["loadfile", t.path]);
     mpv.setProperty("pause", false);
@@ -415,6 +431,7 @@ export function clearQueue() {
   touchTrack();
 }
 function stop0() {
+  log("player: stop() video.hide()");
   video.hide();
   try { mpv.command(["stop"]); } catch (e) {}
   pl.loaded = false;

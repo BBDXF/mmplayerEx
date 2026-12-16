@@ -150,3 +150,41 @@
 .plg-log-row { background-color: transparent; }
 .plg-log-row:hover, .plg-log-row:selected { background-color: transparent; }
 .plg-log-row.err .plg-log { color: var(--color-danger); font-weight: 600; }
+
+/* ---- fullscreen video overlay (video.ts) ----
+   The overlay sits on top of video frames, so it uses its own white-on-black palette
+   instead of the surface tokens; the accent play button still uses var(--color-primary).
+   Class hooks (agreed with video.ts): video-overlay = popup root, video-bar + video-top /
+   video-title / video-sub = top bar, video-ctrl + video-row / video-time / video-seek /
+   video-btn / video-play = bottom controls, video-status = centred loading / ended text. */
+.video-overlay { background-color: #000000; border-width: 0; border-radius: 0; box-shadow: none; }
+.video-bar { background-color: transparent; }
+.video-top { background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 100%); cursor: default; }
+.video-title { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, 0.95); background-color: transparent; }
+.video-sub { font-size: 12px; color: rgba(255, 255, 255, 0.7); background-color: transparent; }
+.video-ctrl { background-color: transparent; }
+.video-row { background-color: transparent; }
+.video-time { font-size: 12px; color: rgba(255, 255, 255, 0.85); background-color: transparent; }
+/* icon buttons: ghost style, white on video */
+.video-btn { background-color: transparent; color: rgba(255, 255, 255, 0.85); border-width: 0; border-radius: 18px; }
+.video-btn .icon { icon-color: rgba(255, 255, 255, 0.85); }
+.video-btn:hover { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }
+.video-btn:hover .icon { icon-color: #ffffff; }
+.video-btn:active { background-color: rgba(255, 255, 255, 0.25); }
+/* play button: accent circle (listed after .video-btn so it wins) */
+.video-play { background-color: var(--color-primary); color: var(--color-on-primary); border-radius: 22px; }
+.video-play .icon { icon-color: var(--color-on-primary); }
+.video-play:hover { background-color: var(--color-primary-hover); }
+.video-play:active { background-color: var(--color-primary-pressed); }
+.video-play:hover .icon { icon-color: var(--color-on-primary); }
+/* centred status text (loading / playback ended) */
+.video-status { font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, 0.95); background-color: transparent; }
+/* seek bar: white-on-video overrides of the playerbar slider colours */
+.video-overlay .dg-slider .track { background-color: rgba(255, 255, 255, 0.3); }
+.video-overlay .dg-slider .fill { background-color: #ffffff; }
+.video-overlay .dg-slider:hover .fill { background-color: var(--color-primary); }
+.video-overlay .dg-slider .thumb { background-color: #ffffff; opacity: 1; }
+/* generic ghost buttons inside the overlay read white too */
+.video-overlay .ghost { color: rgba(255, 255, 255, 0.85); }
+.video-overlay .ghost:hover { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }
+.video-overlay .ghost:hover .icon { icon-color: #ffffff; }
