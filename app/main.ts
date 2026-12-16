@@ -177,7 +177,10 @@ export function handleDrop(paths: string[]) {
 ui.on(window, "drop_complete", () => handleDrop(dropped.splice(0)));
 
 /** the one exit path: window closed, tray "退出" and (with its own variant below) signals / MPRIS quit */
+let quitting = false;
 function shutdown() {
+  if (quitting) return;
+  quitting = true;
   tray.destroy();
   media.cleanup();
   plugins.closeAll();
@@ -189,7 +192,16 @@ function shutdown() {
 ui.on(window, "window_closed", shutdown);
 tray.init({ quit: shutdown });
 // clean shutdown on SIGTERM/SIGINT (stray processes would keep the MPRIS bus name)
-(globalThis as any).__mmOnSignal = () => (media.cleanup(), plugins.closeAll(), P.flush(), PD.flushPlaylists(), saveConfig(), ui.quit(0));
+(globalThis as any).__mmOnSignal = () => {
+  if (quitting) return;
+  quitting = true;
+  media.cleanup();
+  plugins.closeAll();
+  P.flush();
+  PD.flushPlaylists();
+  saveConfig();
+  ui.quit(0);
+};
 
 // --- startup -----------------------------------------------------------------------------------------------------------------------
 P.init();
@@ -205,4 +217,4 @@ if (cfg.folders.length) L.scan();
 plugins.start();
 if (DEBUG) console.log("[dbg] diagnostics:\n" + A.diagnostics());
 lyricsrc.watch(P.current, (t) => !!loadLyrics(t), (t) => (dropLyrics(t.path), VM.reloadLyrics()));
-media.init({ raise: () => tray.showWindow(), quit: () => (plugins.closeAll(), P.flush(), PD.flushPlaylists(), ui.quit(0)) });
+media.init({ raise: () => tray.showWindow(), quit: () => shutdown() });

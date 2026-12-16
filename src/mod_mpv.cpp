@@ -136,22 +136,33 @@ bool load_api() {
 // explicit LIBVA_DRIVER_NAME from the user/environment win. Plain Linux (Intel/AMD
 // iGPU) and Windows are untouched — libva / d3d11va resolve their own driver.
 //
-// The dlopen() below is a WSL crash workaround, not backend selection: the first
-// video frame makes the d3d12 chain (libd3d12 -> libd3d12core) initialize on mpv's
-// core thread, which registers a thread-exit pthread key whose destructor lives in
-// libd3d12core's own image. At exit mpv_terminate_destroy() tears the vaapi chain
-// down (dlclose) *before* joining that thread, so glibc's destructor dispatch jumps
-// into the already-unmapped library — SIGSEGV on quit after any video playback.
-// Pinning the image (our reference + RTLD_NODELETE) keeps it mapped until process
-// exit; the pin is best-effort and only attempted on WSL2.
+// The dlopen()s below are a WSL crash workaround, not backend selection: the first
+// video frame makes the vaapi chain (libva -> libva-drm -> d3d12_drv_video [Mesa
+// gallium] -> libd3d12 -> libd3d12core) initialize on mpv's core thread, which
+// registers a thread-exit pthread key whose destructor — and the vtables it dispatches
+// through — live in the chain's images. At exit mpv_terminate_destroy() tears the
+// chain down (dlclose) *before* joining that thread, so glibc's destructor dispatch
+// jumps into an already-unmapped image — SIGSEGV on quit after any video playback
+// (dmesg: ip == fault address inside the unmapped image; or ip inside the still-
+// mapped libd3d12core reading a vtable page that is already gone). Pin every image
+// with a reference kept open + RTLD_NODELETE: our handles hold the refcount above 0,
+// so the chain's dlcloses become no-ops and nothing is unmapped until process exit.
+// RTLD_LOCAL — this is a refcount pin, not a symbol export (gallium's va* exports
+// must not interpose libmpv's). Best-effort, WSL2 only; libva/libva-drm go by soname
+// (ld.so cache, distro-agnostic), the rest are access-gated absolute paths.
 void setup_hwdec_env() {
 #ifdef _WIN32
   (void)0;  // d3d11va/dxva2 need no LIBVA_DRIVER_NAME.
 #else
   if (::access("/dev/dxg", F_OK) != 0) return;  // WSL2 D3D passthrough only.
   if (!std::getenv("LIBVA_DRIVER_NAME")) ::setenv("LIBVA_DRIVER_NAME", "d3d12", 0);
-  constexpr const char* kD3D12Core = "/usr/lib/wsl/lib/libd3d12core.so";
-  if (::access(kD3D12Core, F_OK) == 0) ::dlopen(kD3D12Core, RTLD_NOW | RTLD_GLOBAL | RTLD_NODELETE);
+  for (const char* lib : {"libva.so.2",
+                          "libva-drm.so.2",
+                          "/usr/lib/dri/d3d12_drv_video.so",
+                          "/usr/lib/wsl/lib/libd3d12.so",
+                          "/usr/lib/wsl/lib/libd3d12core.so"}) {
+    if (lib[0] != '/' || ::access(lib, F_OK) == 0) ::dlopen(lib, RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+  }
 #endif
 }
 

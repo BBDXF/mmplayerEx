@@ -154,6 +154,13 @@ struct Mpris {
   bool seeked = false;
   int64_t seekedUs = 0;
   std::string objpath = "/org/mpris/MediaPlayer2";
+  // exit() can interrupt teardown before mpris_stop() joins the worker (e.g. an X
+  // error while the window is being destroyed -> _XDefaultError -> exit()); joining
+  // a still-running thread from a destructor would std::terminate. Detach — the
+  // process is already on its way down.
+  ~Mpris() {
+    if (th.joinable()) th.detach();
+  }
 } M;
 
 const char* kIntrospect =
