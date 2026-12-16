@@ -2,12 +2,13 @@
 // Everything follows signals (vm.ts: track / lyr / lyricLine); the only imperative bits are the recycled lyric rows and scroll-to-centre.
 import * as ui from "drawgui";
 import { render } from "drawgui/jsx";
-import { effect, signal, untrack } from "drawgui/reactive";
+import { computed, effect, signal, untrack } from "drawgui/reactive";
 import { coverBytes } from "./covers.js";
 import * as CV from "./coverview.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
+import { fullscreen, toggleFullscreen } from "./video.js";
 import * as LM from "./lyricmatch.js";
 import { ICON } from "./ctx.js";
 
@@ -15,10 +16,23 @@ export const SIZE = 320;
 const PAD = 5, ROW = 56, FOLLOW_PAUSE = 3000, CENTRE = 2;
 
 export const showLyrics = signal(true);
+const VIDEO_EXT = new Set(["mp4", "mkv", "webm", "avi", "mov", "ts", "flv", "m4v"]);
+const isVideoPathNow = () => {
+  const p = VM.track()?.path ?? "";
+  const i = p.lastIndexOf(".");
+  return i >= 0 && VIDEO_EXT.has(p.slice(i + 1).toLowerCase());
+};
+/** the playing track is a local video: the "now" page then shows the video overlay in the
+ * content area (no cover/lyrics) and controls stay in the shared player bar. Derived from
+ * the playing track, so a mixed queue switches sources seamlessly. */
+export const isVideo = computed(() => isVideoPathNow());
 
 export function create(parent: ui.Node) {
   const lines = () => VM.lyr()?.lines ?? [];
   const pad = () => (VM.lyr()?.synced ? PAD : 0);
+  // the now page is "active" for either source: audio (cover + lyrics) or video (the
+  // overlay is in the content area; this page's boxes hide, leaving the page slot clear)
+  const active = () => S.view().kind === "now";
   let pausedUntil = 0; // manual scrolling pauses auto-follow
   let match!: ReturnType<typeof LM.create>;
   let root!: ui.Box, img!: ui.Image, list!: ui.List;
@@ -42,7 +56,7 @@ export function create(parent: ui.Node) {
 
   render(() => (
     <box class="now-view" ref={(b) => { root = b; }} direction="row" align="center" justify="center" width="100%" height="100%" gap={() => (showLyrics() ? 56 : 0)}
-      visible={() => S.view().kind === "now"}>
+      visible={() => active() && !isVideoPathNow()}>
       <box class="now-side" direction="column" align="start" justify="center" width={SIZE} shrink={0} gap={20}>
         <box class="cover now-cover" width={SIZE} height={SIZE} shrink={0} overflow="clip">
           <image width={SIZE} height={SIZE} image_fit="cover" visible={false} ref={(i) => { img = i; }} />
@@ -56,6 +70,9 @@ export function create(parent: ui.Node) {
       </box>
       <box class="now-lyrics" direction="column" grow={1} shrink={1} min_width={0} height="100%" visible={showLyrics}>
         <box direction="row" justify="end" width="100%" height={36} shrink={0} visible={() => !!VM.track()}>
+          <button class="ghost" height={32} padding_l={10} padding_r={10} icon={ICON["chevron-up"] || undefined}
+            text={() => (isVideoPathNow() ? (fullscreen() ? "退出全屏" : "全屏") : "")} visible={() => isVideoPathNow()}
+            tooltip={() => (fullscreen() ? "退出全屏（Esc）" : "全屏")} onActivate={() => toggleFullscreen()} />
           <button class="ghost" height={32} padding_l={10} padding_r={10} text="匹配歌词" tooltip="手动搜索并选择歌词 / Match lyrics manually" icon={ICON.lyrics || undefined} onActivate={() => match.open()} />
         </box>
         <text class="lyr-empty" width="100%" grow={1} text_align="center" text="暂无歌词" visible={() => !VM.lyr()} />
@@ -80,14 +97,14 @@ export function create(parent: ui.Node) {
 
   // cover: decoded only while the page is shown
   effect(() => {
-    if (S.view().kind !== "now") return;
+    if (!active() || isVideoPathNow()) return;
     const t = VM.track();
     CV.bind(img, VM.hasCover() && t ? t : null, SIZE * 2);
   });
   // lyrics: repaint rows when the lyrics / current line change; keep the current line centred (unless the user scrolled; a new track / page forces it)
   let lastLyr: unknown = null, wasShown = false;
   effect(() => {
-    const l = VM.lyr(), i = VM.lyricLine(), shown = showLyrics() && S.view().kind === "now";
+    const l = VM.lyr(), i = VM.lyricLine(), shown = showLyrics() && active() && !isVideoPathNow();
     untrack(() => {
       const force = l !== lastLyr || shown !== wasShown;
       if (l !== lastLyr) pausedUntil = 0;

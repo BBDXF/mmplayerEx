@@ -7,6 +7,7 @@ import * as P from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
 import * as CV from "./coverview.js";
+import * as video from "./video.js";
 
 const MODE_ICON: Record<string, string> = { seq: "list", loop: "repeat", one: "repeat-one", shuffle: "shuffle" };
 const ico = (name: string) => ICON[name] || undefined;
@@ -14,14 +15,18 @@ const ico = (name: string) => ICON[name] || undefined;
 const { track, hasCover, lyricText } = VM;
 
 const volText = () => Math.round(S.muted() ? 0 : S.volume()) + "%";
+/** the playing track is a local video: the bar's cover slot shows a play glyph instead of
+ * the art, adds a fullscreen toggle, and works whether the "now" page or the video
+ * overlay is on screen. */
+const isVideo = () => video.isVideoPath(track()?.path ?? "");
 
 export function PlayerBar({ n }: { n: any }) {
   return (
     <box class="playerbar" direction="row" align="center" width="100%" height={88} shrink={0} padding_l={24} padding_r={24} gap={16} ref={(b) => { n.bar = b; }}>
       <box class="bar-sec bar-track" direction="row" align="center" grow={1} shrink={1} basis={0} min_width={0} gap={12}>
         <box class="cover cover-click" direction="column" align="center" justify="center" width={56} height={56} shrink={0} overflow="clip" tooltip="正在播放" ref={(b) => { n.coverBox = b; }}>
-          <image width={56} height={56} image_fit="cover" visible={false} ref={(i) => { n.coverImg = i; effect(() => { const t = track(); CV.bind(i, hasCover() ? t : null, 128); }); }} />
-          <text class="cover-note" width={56} height={56} text_align="center" text="♪" visible={() => !hasCover()} />
+          <image width={56} height={56} image_fit="cover" visible={false} ref={(i) => { n.coverImg = i; effect(() => { const t = track(); CV.bind(i, hasCover() && !isVideo() ? t : null, 128); }); }} />
+          <text class="cover-note" width={56} height={56} text_align="center" text={() => (isVideo() ? "▶" : "♪")} visible={() => isVideo() || !hasCover()} />
         </box>
         <box class="bar-sec" direction="column" grow={1} shrink={1} min_width={0} gap={2}>
           <text class="track-title" width="100%" text={() => { const t = track(); return t ? t.title : S.error() ? "" : "未在播放"; }} />
@@ -46,6 +51,8 @@ export function PlayerBar({ n }: { n: any }) {
         </box>
       </box>
       <box class="bar-sec bar-volume" direction="row" align="center" justify="end" grow={1} shrink={1} basis={0} min_width={0} gap={8}>
+        <button class="ghost btn-fs-bar" width={36} height={36} visible={isVideo} text={() => (video.fullscreen() ? "退全屏" : "全屏")}
+          tooltip={() => (video.fullscreen() ? "退出全屏（Esc）" : "全屏")} ref={(b) => { n.fsBar = b; }} onActivate={() => video.toggleFullscreen()} />
         <button class="ghost btn-mute" width={36} height={36} icon={() => ico(S.muted() || S.volume() === 0 ? "mute" : "volume")} ref={(b) => { n.mute = b; }} onActivate={() => P.toggleMute()} />
         <slider class="volume" width={100} height={22} min={0} max={1} step={0.01} value={() => (S.muted() ? 0 : S.volume() / 100)} ref={(s) => { n.vol = s; }} onChange={(e) => P.setVolume(e.value)} />
         <text class="time" width={36} text_align="right" tooltip={() => "音量 " + volText()} text={() => (S.muted() ? "静音" : volText())} />

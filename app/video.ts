@@ -1,18 +1,23 @@
-// Fullscreen video overlay (video.ts): while a local video file plays, mpv's SW render
-// pushes RGBA frames into an IMAGE node and a player UI floats on top of it.
+// Video overlay + fullscreen controls (video.ts): while a local video file plays, mpv's SW
+// render pushes RGBA frames into an IMAGE node that sits in the page content area (behind
+// the usual app chrome: sidebar / header / player bar). Normal-mode transport (play, seek,
+// volume, mode ...) is the shared player bar at the bottom - this overlay adds only a title
+// bar and a click-to-pause surface in windowed mode, and its own bottom control bar while
+// in true fullscreen (dg_window_set_fullscreen).
 //
 // Layout: the overlay is a popup on the window root (out of flow, so it covers the app
-// content). Normal mode confines it to the content area (page bounds from the layout dump,
-// sidebar/playerbar/titlebar excluded); true fullscreen (dg_window_set_fullscreen) lets it
-// cover the whole window. Inside, the popup is a STACK: the frame image fills it and a
-// second full-size column (bars) lays the title bar / status text / control bar over it -
-// stack children all sit at (0,0), so the "overlay" comes from the image being 100%x100%
+// content). Windowed mode confines it to the content area (page bounds from the layout
+// dump, sidebar/titlebar/playerbar excluded); true fullscreen lets it cover the whole
+// window. Inside, the popup is a STACK: the frame image fills it and a second full-size
+// column (bars) holds the title bar / status text / (fullscreen only) control bar - stack
+// children all sit at (0,0), so the "overlay" comes from the image being 100%x100%
 // underneath; left/top props need a kAbsolute parent, which a stack child never has.
 //
 // Frame loop: setInterval(33ms) -> mpv.renderVideoFrame({w,h}) -> image.setImageRGBA.
-// Controls while shown (app-level chords replace shortcuts.ts's Space/Enter/Left/Right/Esc
+// Keyboard while shown (app-level chords replace shortcuts.ts's Space/Enter/Left/Right/Esc
 // and are restored on hide): Space/Enter toggle pause, Left/Right seek +-10 s, Esc leaves
-// fullscreen (keeps playing) or, in normal mode, hides the overlay and stops playback.
+// fullscreen (keeps playing) or, in normal mode, does nothing (the shared player bar and
+// page are still there; the overlay closes when the track changes/stops).
 //
 // EOF stale-frame fix: mpv stops pushing frames when a file ends, so the last frame would
 // linger over the next track (or the black background); hide()/show() and every trackRev
@@ -83,15 +88,20 @@ export interface VideoUi {
   show(t?: Track): void;
   hide(): void;
   shown(): boolean;
+  toggleFullscreen(): void;
 }
 
-// Module singleton (created once in main.ts); player.ts calls show/hide through these.
+// Module singleton (created once in main.ts); player.ts calls show/hide through these and
+// the shared player bar drives the fullscreen toggle / reads its state.
 let ctrl: VideoUi | null = null;
 export const show = (t?: Track) => ctrl?.show(t);
 export const hide = () => ctrl?.hide();
+const fsState = signal(false);
+export const fullscreen = () => fsState();
+export const toggleFullscreen = () => ctrl?.toggleFullscreen();
 
 export function create(n: { root: ui.Node }): VideoUi {
-  const fsSig = signal(false); // mirror of DG_WINDOW_STATE_FULLSCREEN (events are the source of truth)
+  const fsSig = fsState; // mirror of DG_WINDOW_STATE_FULLSCREEN (events are the source of truth)
   let visible = false;
   let broken = false; // libmpv without the render API: log once, stop the loop
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -100,7 +110,7 @@ export function create(n: { root: ui.Node }): VideoUi {
   const statusText = () =>
     S.loaded() ? (S.duration() > 0 && S.pos() >= S.duration() - 0.3 ? "播放结束" : "") : "加载中…";
 
-  // --- tree: popup(stack) > [ image(100%), bars(100%, column) > [top, status, ctrl] ] ---
+  // --- tree: popup(stack) > [ image(100%), bars(100%, column) > [top, status, ctrl(fs only)] ] ---
   const node = ui.popup(n.root, {
     class: "video-overlay",
     direction: "stack",
@@ -118,14 +128,20 @@ export function create(n: { root: ui.Node }): VideoUi {
 
   // The bars column floats over the image; a click on its empty space (the video itself)
   // toggles play/pause - buttons and sliders are deeper hit targets and win.
+  // Show the frame + bars only while the "now playing" page is the current view: on any
+  // other page (library / queue / online / settings) the overlay stays open but `visible`
+  // is cleared, so browsing stays on screen and the video (and the player bar) keep going.
+  const onNow = () => S.view().kind === "now";
+  effect(() => { image.set("visible", onNow()); });
   const bars = ui.box(node, fx<ui.BoxProps>({
     width: "100%",
     height: "100%",
     direction: "column",
+    visible: onNow,
     onClick: () => P.togglePause(),
   }));
 
-  // top bar: title + artist · album, close button
+  // top bar: title + artist · album (always, over the video)
   const top = ui.box(bars, fx<ui.BoxProps>({
     class: "video-top video-bar",
     width: "100%",
@@ -133,7 +149,7 @@ export function create(n: { root: ui.Node }): VideoUi {
     direction: "row",
     align: "center",
     padding_l: 16,
-    padding_r: 12,
+    padding_r: 16,
     gap: 12,
   }));
   const titles = ui.box(top, fx<ui.BoxProps>({ grow: 1, direction: "column", gap: 2 }));
@@ -145,14 +161,6 @@ export function create(n: { root: ui.Node }): VideoUi {
       const t = VM.track();
       return t ? `${t.artist || "未知歌手"} · ${t.album || "未知专辑"}` : "";
     },
-  }));
-  ui.button(top, fx<ui.ButtonProps>({
-    class: "ghost video-btn",
-    width: 36,
-    height: 36,
-    icon: ico("close"),
-    tooltip: "关闭",
-    onActivate: () => exitOrClose(),
   }));
 
   // centred status text (loading / ended); grow=1 centres it between the two bars.
@@ -169,7 +177,8 @@ export function create(n: { root: ui.Node }): VideoUi {
   }));
   ui.text(status, fx<ui.TextProps>({ class: "video-status", text: () => statusText() }));
 
-  // bottom control bar: seek row, always visible (no pointer-move events -> no auto-hide)
+  // fullscreen-only control bar: seek row + transport/volume/fullscreen (windowed mode
+  // uses the shared player bar at the bottom of the app instead). visible() toggles.
   const ctrlBar = ui.box(bars, fx<ui.BoxProps>({
     class: "video-ctrl video-bar",
     width: "100%",
@@ -178,6 +187,7 @@ export function create(n: { root: ui.Node }): VideoUi {
     justify: "center",
     padding_l: 12,
     padding_r: 16,
+    visible: () => fsSig(),
   }));
   const row = ui.box(ctrlBar, fx<ui.BoxProps>({ class: "video-row", width: "100%", direction: "row", align: "center", gap: 8 }));
   ui.text(row, fx<ui.TextProps>({ class: "video-time", width: 44, text_align: "right", text: () => fmt(S.pos()) }));
@@ -231,9 +241,9 @@ export function create(n: { root: ui.Node }): VideoUi {
   ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
     height: 36,
-    text: () => (fsSig() ? "退出全屏" : "全屏"),
-    tooltip: () => (fsSig() ? "退出全屏" : "全屏"),
-    onActivate: () => toggleFullscreen(),
+    text: "退出全屏",
+    tooltip: "退出全屏（Esc）",
+    onActivate: () => toggleFs(),
   }));
 
   // --- geometry: content rect from the layout dump, constants fallback ---------------
@@ -265,6 +275,7 @@ export function create(n: { root: ui.Node }): VideoUi {
     const b = page.bounds;
     if (!b || !b.w || !b.h || b.x == null || b.y == null) return null;
     if (b.x < 0 || b.y < 0 || b.x + b.w > wb.w + 2 || b.y + b.h > wb.h + 2) return null;
+    // page has padding (shell.tsx: 32/32/16) -> the video area is the padded rect
     return { x: b.x, y: b.y, w: b.w, h: b.h };
   }
 
@@ -296,16 +307,14 @@ export function create(n: { root: ui.Node }): VideoUi {
   }
 
   // --- fullscreen / chords -------------------------------------------------------------
-  function toggleFullscreen() {
+  function toggleFs() {
     const r = dg.dg_window_set_fullscreen(window, fsSig() ? 0 : 1);
     if (r < 0) console.log("[video] dg_window_set_fullscreen failed: " + dg.dg_last_error());
   }
-  // Esc / close button: fullscreen -> leave fullscreen only (keep playing);
-  // normal mode -> hide the overlay and stop (the player.ts onEnded path calls hide()
-  // itself, so stop() lives here, not in hide()).
-  function exitOrClose() {
+  // Esc: fullscreen -> leave fullscreen only (keep playing); windowed -> nothing (the
+  // shared player bar and page remain; the overlay closes on track change / stop).
+  function onEscape() {
     if (fsSig()) dg.dg_window_set_fullscreen(window, 0);
-    else { v.hide(); P.stop(); }
   }
 
   function addChord(chord: string, id: number) {
@@ -360,7 +369,7 @@ export function create(n: { root: ui.Node }): VideoUi {
       fsSig.set((dg.dg_window_get_state(window) & K.DG_WINDOW_STATE_FULLSCREEN) !== 0);
       applyGeometry();
       bindChords();
-      image.set("visible", true);
+      image.set("visible", onNow());
       clearFrame();
       if (!timer) timer = setInterval(tick, FRAME_MS);
       dg.dg_window_clear_focus(window); // tick_popup's focus_first_in may re-focus; the open handler below is the deterministic clear
@@ -369,6 +378,7 @@ export function create(n: { root: ui.Node }): VideoUi {
     hide() {
       if (!visible) { log("hide() skipped (already hidden)"); return; }
       visible = false;
+      if (fsSig()) toggleFs(); // closing the overlay must not leave the window fullscreen
       node.close();
       restoreChords();
       if (timer) { clearInterval(timer); timer = null; }
@@ -377,19 +387,23 @@ export function create(n: { root: ui.Node }): VideoUi {
       log("hide() done");
     },
     shown: () => visible,
+    toggleFullscreen: () => toggleFs(),
   };
 
   // --- events ---------------------------------------------------------------------------
   ui.on(window, "window_fullscreen_entered", () => { fsSig.set(true); applyGeometry(); log("fullscreen entered"); });
   ui.on(window, "window_fullscreen_left", () => { fsSig.set(false); applyGeometry(); log("fullscreen left"); });
   ui.on(window, "window_resized", () => { if (visible) applyGeometry(); });
+  // the overlay is the "now playing" view for a local video: the popup stays open while a
+  // video track is active, and `visible` hides it whenever another page is shown (library /
+  // queue / online ...); playback and the player bar carry on underneath.
   // OPEN is dispatched after tick_popup's focus_first_in (the tick runs inside
   // dg_wait_events, the JS handler after it returns), so this clear wins.
   ui.on(node, "open", () => { dg.dg_window_clear_focus(window); });
 
   ui.on(null, "action", (e) => {
     if (!visible) return;
-    if (e.action_id === A_HIDE) exitOrClose();
+    if (e.action_id === A_HIDE) onEscape();
     else if (e.action_id === A_TOGGLE) P.togglePause();
     else if (e.action_id === A_BACK) P.seekTo(Math.max(0, pl.pos - 10));
     else if (e.action_id === A_FWD) P.seekTo(pl.duration > 0 ? Math.min(pl.duration - 0.5, pl.pos + 10) : pl.pos + 10);
