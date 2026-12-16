@@ -66,8 +66,9 @@ function onMpv(e: any) {
     if (dump) {
       setTimeout(() => {
         try {
-          const n = mpv.renderToFile({ w: 320, h: 180, path: dump });
-          if (DEBUG || dump) console.log(`video-frame: ${dump} ${n} bytes`);
+          const r = mpv.renderToFile({ w: 320, h: 180, path: dump });
+          if ("frame" in r) console.log(`video-dump-failed: ${r.error ?? "no video frame (audio track?)"}`);
+          else console.log(`video-frame: ${dump} ${r.bytes} bytes`);
         } catch (err) { console.log(`video-dump-failed: ${(err as Error).message}`); }
       }, 600); // let the decoder produce the first frame
     }

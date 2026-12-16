@@ -12,6 +12,7 @@
 //   mpv.observe(name)               property-change events for it
 //   mpv.onEvent(fn)                 fn({event, ...}) on the main thread
 //   mpv.renderToFile({w,h,format,path})   dump one SW-rendered frame (raw RGBA)
+//                                        (-> {bytes} | {frame:false, error?})
 //   mpv.renderVideoFrame({w,h,format})    one SW frame as {buf:ArrayBuffer,w,h}
 //                                        ({frame:false} when no video frame is ready)
 //   mpv.destroy()
@@ -134,12 +135,23 @@ bool load_api() {
 // backend over /dev/dxg (D3D passthrough), so point libva at it. overwrite=0 lets an
 // explicit LIBVA_DRIVER_NAME from the user/environment win. Plain Linux (Intel/AMD
 // iGPU) and Windows are untouched — libva / d3d11va resolve their own driver.
+//
+// The dlopen() below is a WSL crash workaround, not backend selection: the first
+// video frame makes the d3d12 chain (libd3d12 -> libd3d12core) initialize on mpv's
+// core thread, which registers a thread-exit pthread key whose destructor lives in
+// libd3d12core's own image. At exit mpv_terminate_destroy() tears the vaapi chain
+// down (dlclose) *before* joining that thread, so glibc's destructor dispatch jumps
+// into the already-unmapped library — SIGSEGV on quit after any video playback.
+// Pinning the image (our reference + RTLD_NODELETE) keeps it mapped until process
+// exit; the pin is best-effort and only attempted on WSL2.
 void setup_hwdec_env() {
 #ifdef _WIN32
   (void)0;  // d3d11va/dxva2 need no LIBVA_DRIVER_NAME.
 #else
-  if (std::getenv("LIBVA_DRIVER_NAME")) return;
-  if (::access("/dev/dxg", F_OK) == 0) ::setenv("LIBVA_DRIVER_NAME", "d3d12", 0);
+  if (::access("/dev/dxg", F_OK) != 0) return;  // WSL2 D3D passthrough only.
+  if (!std::getenv("LIBVA_DRIVER_NAME")) ::setenv("LIBVA_DRIVER_NAME", "d3d12", 0);
+  constexpr const char* kD3D12Core = "/usr/lib/wsl/lib/libd3d12core.so";
+  if (::access(kD3D12Core, F_OK) == 0) ::dlopen(kD3D12Core, RTLD_NOW | RTLD_GLOBAL | RTLD_NODELETE);
 #endif
 }
 
@@ -429,6 +441,8 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
   if (!g.h) return JS_ThrowInternalError(ctx, "mpv not created");
   if (!g_api.render_context_render)
     return JS_ThrowInternalError(ctx, "render not available: libmpv has no video (SW render) support");
+  if (!g_api.render_context_update)
+    return JS_ThrowInternalError(ctx, "render not available: libmpv has no mpv_render_context_update");
   if (argc < 1 || !JS_IsObject(argv[0])) return JS_ThrowTypeError(ctx, "mpv.renderToFile({w,h,format,path})");
   int w = 0, h = 0;
   std::string path;
@@ -464,31 +478,44 @@ JSValue js_render_to_file(JSContext* ctx, JSValueConst, int argc, JSValueConst* 
       {MPV_RENDER_PARAM_INVALID, nullptr},
   };
   // Poll the render context until a video frame is ready (SW render requires update()).
-  // Bound the wait (~2 s at 5 ms poll) so a stalled/audio-only track fails fast instead of hanging.
+  // Bounded (400 rounds) so a stalled/audio-only track fails fast instead of hanging;
+  // wait_event(0) drains mpv events between rounds so the VO can deliver frames and a
+  // concurrent VO teardown does not race the poll. No-frame / render failures are
+  // reported in-band: JS_ThrowInternalError is uncatchable in quickjs-ng 0.18 and an
+  // escaping one crashes the runtime on the next callback (see js_render_video_frame).
   bool got_frame = false;
-  const uint64_t kUpdateFrame = 1ull;  // MPV_RENDER_UPDATE_FRAME
+  const char* render_err = nullptr;
   for (int i = 0; i < 400 && !got_frame; ++i) {
-    if (!g_api.render_context_update) return JS_ThrowInternalError(ctx, "render not available: libmpv has no mpv_render_context_update");
     const uint64_t flags = g_api.render_context_update(g.render);
-    if (flags & kUpdateFrame) {
+    if (flags & MPV_RENDER_UPDATE_FRAME) {
       const int re = g_api.render_context_render(g.render, render_params);
-      if (re < 0) return throw_mpv(ctx, "render", re);
+      if (re < 0) {
+        render_err = g_api.error_string(re);
+        break;
+      }
       got_frame = true;
       break;
     }
+    g_api.wait_event(g.h, 0);
   }
-  if (!got_frame) return JS_ThrowInternalError(ctx, "renderToFile: no video frame after poll (is the track video?)");
+  if (!got_frame) {
+    JSValue o = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, o, "frame", JS_NewBool(ctx, 0));
+    if (render_err) JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, render_err));
+    return o;
+  }
 
   // Write raw RGBA (per format) to the file.
   std::string out = path;
-  // Dump raw pixels; caller may append .rgb for PNG conversion later.
   {
     FILE* f = std::fopen(out.c_str(), "wb");
     if (!f) return JS_ThrowInternalError(ctx, "renderToFile: cannot write %s", out.c_str());
     std::fwrite(buf.data(), 1, buf.size(), f);
     std::fclose(f);
   }
-  return JS_NewInt64(ctx, static_cast<int64_t>(buf.size()));
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, "bytes", JS_NewInt64(ctx, static_cast<int64_t>(buf.size())));
+  return o;
 }
 
 // mpv.renderVideoFrame({w,h,format?}) -> {buf: ArrayBuffer, w, h} | {frame: false}
@@ -531,8 +558,11 @@ JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueCon
       {MPV_RENDER_PARAM_INVALID, nullptr},
   };
   // Poll until a frame is ready (bounded ~40 rounds; the main loop also pumps
-  // mpv events between calls). wait_event(0) drains the queue between rounds so
-  // the VO can deliver frames.
+  // mpv events between calls). No wait_event() drain here on purpose: the mpv
+  // event queue belongs to pump_mpv, and draining it inside this call steals
+  // events (file-loaded, end-file, ...) from the host's dispatch - a frame
+  // that becomes ready within the round window is simply caught by the next
+  // update(), the core decodes on its own threads.
   bool got_frame = false;
   const char* render_err = nullptr;
   for (int i = 0; i < 40 && !got_frame; ++i) {
@@ -549,7 +579,6 @@ JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueCon
       got_frame = true;
       break;
     }
-    g_api.wait_event(g.h, 0);
   }
   JSValue o = JS_NewObject(ctx);
   if (got_frame) {
