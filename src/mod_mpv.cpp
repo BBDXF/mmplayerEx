@@ -582,7 +582,13 @@ JSValue js_render_video_frame(JSContext* ctx, JSValueConst, int argc, JSValueCon
   }
   JSValue o = JS_NewObject(ctx);
   if (got_frame) {
-    JS_SetPropertyStr(ctx, o, "buf", JS_NewArrayBufferCopy(ctx, g.video_buf.data(), len));
+    // Zero-copy bridge: the persistent video_buf goes to JS as an external ArrayBuffer
+    // (realloc_func null - quickjs never frees or resizes it). The only consumer copies
+    // synchronously - video.ts hands it to setImageRGBA in this same tick and drawgui's
+    // image catalog copies on set - so the buffer may be resized/overwritten by the next
+    // render (>= one tick later) while no JS side still reads it.
+    JS_SetPropertyStr(ctx, o, "buf",
+        JS_NewArrayBuffer(ctx, g.video_buf.data(), len, 0, nullptr, nullptr, false));
     JS_SetPropertyStr(ctx, o, "w", JS_NewInt32(ctx, w));
     JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, h));
   } else {
