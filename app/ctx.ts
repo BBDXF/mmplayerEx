@@ -37,7 +37,7 @@ setVariant(cfg.dark === true);
 
 export const ICON : any = {};
 for (const n of ["previous", "next", "play", "pause", "volume", "mute", "folder-open", "dark-theme", "light-theme", "music-note", "shuffle", "repeat", "repeat-one",
-  "list", "search", "settings", "person", "add", "album", "home", "lyrics", "playlist-add", "chevron-up", "chevron-down", "close", "queue-next", "delete", "edit", "play", "save", "checkmark", "refresh"]) {
+  "list", "search", "settings", "person", "add", "album", "home", "lyrics", "playlist-add", "chevron-up", "chevron-down", "close", "queue-next", "delete", "edit", "play", "save", "checkmark", "refresh", "open"]) {
   const id = dg.dg_app_load_icon(app, n, "regular", 0);
   ICON[n] = id > 0 ? id : 0;
   if (id <= 0) console.log("warning: icon " + n + " not loaded");

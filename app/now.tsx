@@ -70,9 +70,9 @@ export function create(parent: ui.Node) {
       </box>
       <box class="now-lyrics" direction="column" grow={1} shrink={1} min_width={0} height="100%" visible={showLyrics}>
         <box direction="row" justify="end" width="100%" height={36} shrink={0} visible={() => !!VM.track()}>
-          <button class="ghost" height={32} padding_l={10} padding_r={10} icon={ICON["chevron-up"] || undefined}
-            text={() => (isVideoPathNow() ? (fullscreen() ? "退出全屏" : "全屏") : "")} visible={() => isVideoPathNow()}
-            tooltip={() => (fullscreen() ? "退出全屏（Esc）" : "全屏")} onActivate={() => toggleFullscreen()} />
+          <button class="ghost" height={32} padding_l={8} padding_r={8} icon={ICON["open"] || undefined}
+            visible={() => isVideoPathNow()} tooltip={() => (fullscreen() ? "退出全屏（Esc）" : "全屏")}
+            onActivate={() => toggleFullscreen()} />
           <button class="ghost" height={32} padding_l={10} padding_r={10} text="匹配歌词" tooltip="手动搜索并选择歌词 / Match lyrics manually" icon={ICON.lyrics || undefined} onActivate={() => match.open()} />
         </box>
         <text class="lyr-empty" width="100%" grow={1} text_align="center" text="暂无歌词" visible={() => !VM.lyr()} />

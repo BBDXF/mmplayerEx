@@ -102,7 +102,8 @@ export const toggleFullscreen = () => ctrl?.toggleFullscreen();
 
 export function create(n: { root: ui.Node }): VideoUi {
   const fsSig = fsState; // mirror of DG_WINDOW_STATE_FULLSCREEN (events are the source of truth)
-  let visible = false;
+  const activeSig = signal(false); // a local video track is the current one (player show/hide)
+  const visible = () => activeSig(); // overlay is shown only while the "now" page is current too
   let broken = false; // libmpv without the render API: log once, stop the loop
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -128,16 +129,10 @@ export function create(n: { root: ui.Node }): VideoUi {
 
   // The bars column floats over the image; a click on its empty space (the video itself)
   // toggles play/pause - buttons and sliders are deeper hit targets and win.
-  // Show the frame + bars only while the "now playing" page is the current view: on any
-  // other page (library / queue / online / settings) the overlay stays open but `visible`
-  // is cleared, so browsing stays on screen and the video (and the player bar) keep going.
-  const onNow = () => S.view().kind === "now";
-  effect(() => { image.set("visible", onNow()); });
   const bars = ui.box(node, fx<ui.BoxProps>({
     width: "100%",
     height: "100%",
     direction: "column",
-    visible: onNow,
     onClick: () => P.togglePause(),
   }));
 
@@ -240,8 +235,9 @@ export function create(n: { root: ui.Node }): VideoUi {
   ui.text(row, fx<ui.TextProps>({ class: "video-time", width: 40, text: () => Math.round(S.muted() ? 0 : S.volume()) + "%" }));
   ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
+    width: 36,
     height: 36,
-    text: "退出全屏",
+    icon: ico("open"),
     tooltip: "退出全屏（Esc）",
     onActivate: () => toggleFs(),
   }));
@@ -295,7 +291,7 @@ export function create(n: { root: ui.Node }): VideoUi {
   // Guarded on `visible`: a WM-driven fullscreen/resize event must not open the popup
   // while it is hidden (show() sets `visible` before calling this).
   function applyGeometry() {
-    if (!visible) return;
+    if (!visible()) return;
     if (fsSig()) {
       node.set({ width: "100%", height: "100%" });
       node.open(0, 0);
@@ -364,20 +360,17 @@ export function create(n: { root: ui.Node }): VideoUi {
     node,
     image,
     show(_t?: Track) {
-      if (visible) return; // video -> video switch: the loop keeps running, frames just flow
-      visible = true;
+      if (visible()) return; // video -> video switch: the loop keeps running, frames just flow
+      activeSig.set(true);
       fsSig.set((dg.dg_window_get_state(window) & K.DG_WINDOW_STATE_FULLSCREEN) !== 0);
-      applyGeometry();
       bindChords();
-      image.set("visible", onNow());
       clearFrame();
       if (!timer) timer = setInterval(tick, FRAME_MS);
-      dg.dg_window_clear_focus(window); // tick_popup's focus_first_in may re-focus; the open handler below is the deterministic clear
       log("show() node=" + node.handle + " fullscreen=" + fsSig());
     },
     hide() {
-      if (!visible) { log("hide() skipped (already hidden)"); return; }
-      visible = false;
+      if (!visible()) { log("hide() skipped (already hidden)"); return; }
+      activeSig.set(false);
       if (fsSig()) toggleFs(); // closing the overlay must not leave the window fullscreen
       node.close();
       restoreChords();
@@ -386,23 +379,31 @@ export function create(n: { root: ui.Node }): VideoUi {
       clearFrame();
       log("hide() done");
     },
-    shown: () => visible,
+    shown: () => visible(),
     toggleFullscreen: () => toggleFs(),
   };
 
   // --- events ---------------------------------------------------------------------------
   ui.on(window, "window_fullscreen_entered", () => { fsSig.set(true); applyGeometry(); log("fullscreen entered"); });
   ui.on(window, "window_fullscreen_left", () => { fsSig.set(false); applyGeometry(); log("fullscreen left"); });
-  ui.on(window, "window_resized", () => { if (visible) applyGeometry(); });
-  // the overlay is the "now playing" view for a local video: the popup stays open while a
-  // video track is active, and `visible` hides it whenever another page is shown (library /
-  // queue / online ...); playback and the player bar carry on underneath.
+  ui.on(window, "window_resized", () => { if (visible()) applyGeometry(); });
+  // The overlay is the "now playing" view for a local video: open it only while a video
+  // track is active AND the "now" page is current. On any other page the popup is closed
+  // so browsing is unobstructed; the video (and the player bar) keep playing underneath.
+  effect(() => {
+    if (activeSig() && S.view().kind === "now") {
+      applyGeometry();
+      node.open(0, 0);
+    } else {
+      node.close();
+    }
+  });
   // OPEN is dispatched after tick_popup's focus_first_in (the tick runs inside
   // dg_wait_events, the JS handler after it returns), so this clear wins.
   ui.on(node, "open", () => { dg.dg_window_clear_focus(window); });
 
   ui.on(null, "action", (e) => {
-    if (!visible) return;
+    if (!visible()) return;
     if (e.action_id === A_HIDE) onEscape();
     else if (e.action_id === A_TOGGLE) P.togglePause();
     else if (e.action_id === A_BACK) P.seekTo(Math.max(0, pl.pos - 10));
