@@ -37,3 +37,42 @@ memory）；Windows 次之（d3d11va shared handle）；WSL 最野（D3D12 heap 
 
 触发条件：4K60/HDR 播放、笔记本电池续航、或可视化引擎级需求出现时再启动。
 当前 33ms 轮询拉帧（`FRAME_MS`）在 24-60fps 内容下延迟 <1 帧，不可感知，不动。
+
+## 缓行：关窗/退出崩溃（2026-12-16 取证闭环，修复待做）
+
+播过视频再退出，按关法分三种结局：drawgui 标题栏关闭按钮（内部 request_close）→ 0；
+pkill（SIGTERM → JS `__mmOnSignal` → ui.quit）→ 0；xdotool windowclose（WM_DELETE）→ 134；
+用户的 WSLg 关闭按钮 → 139。wmctrl -i -c 最近被 Weston 无视（早前两次却出过 139，未解）。
+两条独立崩溃链，证据都在 `/tmp/opencode/vidrepro/`（crash1-4.txt、core1.txt、hang1.txt、
+gdb*.txt；core_pattern 仍指向该目录的 core.%e.%p，重启还原）：
+
+**139（用户路径）— vaapi-d3d12 链 dlclose 撞 core 线程退出析构。** 链：libva →
+d3d12_drv_video.so（libgallium 的符号链接）→ libd3d12.so → libd3d12core.so；
+`mpv_terminate_destroy()` 在 core 线程退出/join 之前把整条链 dlclose。dmesg 两种签名、
+同一根因：
+- `ip == fault ≈ 镜像+0xb10`（error 14）：析构派发跳进已 unmap 的链镜像（用户那次 +
+  早期复现 6 条记录全是这个）；
+- `ip` 在 libd3d12core.so[+0x36b48b]（error 4）：core 线程 dtor 里 `call [rax+8]`，
+  rax 指向的表在已 unmap 的镜像里（三次运行 RAX 页内偏移恒 0x980）。
+
+现有缓解只钉了 libd3d12core（`setup_hwdec_env`，RTLD_NODELETE）——不够，表/析构在
+其余链镜像里。**修法**：`setup_hwdec_env` 钉整条链（自家句柄让引用计数 >0 → dlclose
+变 no-op，fini/unmap/堆全不动）：libd3d12core、libd3d12、/usr/lib/dri/d3d12_drv_video.so、
+libva.so.2、libva-drm.so.2。注意 libva 可能按与路径不同的名字 dlopen 驱动——钉完跑一次
+查 maps 里 gallium 是否单份，双份就按 libva 用的名字补钉。
+
+**134 — exit() 中断撞 ~Mpris。** WM_DELETE → 窗口在 SDL pump 里被拆 → SDL3 的 X 请求
+打在已销毁窗口 → BadWindow → XSync → `_XDefaultError` → `exit()` → 静态析构 `~Mpris`
+→ `std::thread` 仍可 join → terminate → abort（core1.txt 有全链 bt：abort ← terminate ←
+~Mpris ← exit ← _XDefaultError ← XSync ← SDL3 ← pump）。正常路径没事：`shutdown_media`
+→ `mpris_stop()`（mod_media.cpp:543）先 join 再走 `shutdown_mpv`。修法（两个都做）：
+`~Mpris` 里 joinable 就 detach（安全网）；main.cpp 装 X error handler（XSetErrorHandler
+吞 BadWindow、其余交还旧 handler）从源头拦 exit()——SDL3 可能后装盖掉，装完用 xdotool
+windowclose 实测。
+
+顺带缺口：MPRIS `Quit`（mod_media.cpp:376）只 push mpv "quit"，JS 不认 "shutdown" 事件
+（main.ts:179 注释声称 MPRIS quit 是退出路径之一）→ mpv 死了 app 还活着。
+
+复现配方：`ulimit -c unlimited`（新 shell 默认 0，坑过两次）→ config current=4/pos=0.5
+（队列该位是视频）→ 启动等 MPRIS → PlayPause（启动是暂停态）→ 关窗。验证矩阵：标题栏
+点击、xdotool windowclose、pkill 三路都 0 才算修完。
