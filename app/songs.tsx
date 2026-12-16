@@ -123,6 +123,9 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
         if (VM.source.peek().mode === "queue") P.jumpTo(VM.srcIndex(e.index));
         else if (VM.source.peek().mode === "online") { const t = r[e.index]; P.playOnline(r.map((x) => x.online!.song), e.index, t.online!.plugin); }
         else P.playList(r, e.index);
+        // starting a track means "now playing": jump to that page (the video overlay only
+        // opens while it is current, and an audio track has nowhere else to show itself)
+        S.set({ view: { kind: "now", arg: null } });
       }} />
   ), parent);
 
