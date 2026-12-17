@@ -21,6 +21,10 @@ License: MIT (see [License](#license)).
 
 Platforms: Linux x64, Windows x64 (Windows basics verified on a real machine). "Add folder" uses the native folder dialog; where the platform has no file-dialog backend (e.g. WSL without xdg portal / zenity) it asks for the path in a text box instead (dropping a folder onto the window always works).
 
+## WSL (WSLg)
+- **"Add folder" fails** (no dialog): WSL usually has neither an xdg portal nor `zenity`. Install it: `sudo apt install zenity` (Debian/Ubuntu) / `sudo pacman -S zenity` (Arch), then restart. Without it the button falls back to a text box for the path; dropping a folder onto the window always works. ([#1](https://github.com/BBDXF/mmplayerEx/issues/1))
+- **Does not start after installing the release package**: a fresh WSL distro often lacks the system runtime libraries. See which are missing with `LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so | grep "not found"` and install them: Arch `sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl`; Debian/Ubuntu (names vary by release) `sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl`. `run.sh` lists the missing libraries and sets `PULSE_SERVER` for WSLg automatically. ([#2](https://github.com/BBDXF/mmplayerEx/issues/2))
+
 ## Build (Linux)
 Needs: cmake ≥ 3.20, ninja/make, g++ (C++20), libcurl dev (`libcurl4-openssl-dev`), python3, system SDL3 ≥ 3.2 at runtime
 (`libsdl3-dev`; or `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` to your own build), and libpulse/libpipewire runtime libs for libmpv.

@@ -15,7 +15,11 @@
 - 系统托盘（仅菜单：显示窗口 / 播放-暂停 / 上一首 / 下一首 / 退出，点击图标无动作）与设置页可选的“关闭窗口时最小化到托盘”开关（`config.json` 的 `closeToTray`，默认关闭；窗口隐藏后继续播放）。Linux 需要 GTK3 与桌面环境的 AppIndicator 支持（原版 GNOME 需 AppIndicator 扩展）；没有托盘时该功能不出现。需要 drawgui ≥ ABI 0.44。
 - 设置页底部“关于”：版本、组件版本（drawgui、libmpv、FFmpeg）、许可、项目主页与插件规范 / 示例链接、打开数据/许可证文件夹、复制诊断信息（不含音乐路径与令牌）。
 
-平台：Linux x64、Windows x64（Windows 基本功能已在真机验证）。无原生对话框时“打开文件夹”回退为内置浏览器（`MMPLAYER_FORCE_FALLBACK=1` 强制使用）。
+平台：Linux x64、Windows x64（Windows 基本功能已在真机验证）。“添加文件夹”用系统文件夹对话框；平台没有对话框后端时（如没有 portal / zenity 的 WSL）改为在文本框里输入路径，拖入文件夹始终可用。
+
+## WSL（WSLg）
+- **“添加文件夹”失败**（没有对话框）：WSL 通常既没有 xdg portal 也没有 `zenity`。安装后重启即可：`sudo apt install zenity`（Debian/Ubuntu）/ `sudo pacman -S zenity`（Arch）。不装时该按钮会退化为输入路径的文本框，把文件夹拖进窗口也始终可用。（[#1](https://github.com/BBDXF/mmplayerEx/issues/1)）
+- **安装发布包后无法打开**：全新的 WSL 发行版常缺系统运行库。先用 `LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so | grep "not found"` 看缺哪些，再安装：Arch `sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl`；Debian/Ubuntu（包名因版本而异）`sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl`。`run.sh` 会列出缺失的库，并在 WSLg 下自动设置 `PULSE_SERVER`。（[#2](https://github.com/BBDXF/mmplayerEx/issues/2)）
 
 ## 构建（Linux）
 需要：cmake ≥ 3.20、ninja/make、g++（C++20）、libcurl 开发包（`libcurl4-openssl-dev`）、python3、运行时 SDL3 ≥ 3.2（`libsdl3-dev`，或用 `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` 指向自编译版本），以及 libmpv 需要的 libpulse/libpipewire。video profile 的 libmpv 运行时另需 libva/libva-drm/libdrm/libdisplay-info（VA-API 硬件解码；主流桌面发行版均已自带）。

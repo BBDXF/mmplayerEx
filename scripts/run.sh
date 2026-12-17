@@ -9,7 +9,8 @@ if [ -n "$miss" ]; then
   echo "$miss" | sed 's/^/  /' >&2
   if echo "$miss" | grep -qE 'libpulse|libpipewire|libSDL3|libdecor'; then
     echo >&2
-    echo "Arch Linux fix (run yourself):  sudo pacman -S --needed sdl3 libdecor libpulse pipewire" >&2
+    echo "Arch Linux fix (run yourself):  sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl" >&2
+    echo "Debian/Ubuntu (names vary):    sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl" >&2
   else
     echo "Install the packages providing the libraries above, then retry." >&2
   fi
