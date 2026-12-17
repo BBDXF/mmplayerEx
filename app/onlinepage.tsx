@@ -475,12 +475,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
       <box direction="column" width="100%" shrink={0} gap={6} padding_b={6} visible={() => groupList().length > 0 || leafList().length > 1}>
         <box direction="row" align="center" gap={6} width="100%" height={32} shrink={0} overflow="clip" visible={() => groupList().length > 0}>
           <For each={groupList} key={(c: Cat) => c.id}>
-            {(c: Cat) => <Chip label={c.name} on={() => cs()?.group === c.id} onClick={() => pickGroup(c.id)} />}
+            {(c: Cat) => <Chip label={c.name} on={() => (rev(), cs()?.group === c.id)} onClick={() => pickGroup(c.id)} />}
           </For>
         </box>
         <box direction="row" align="center" gap={6} width="100%" height={32} shrink={0} overflow="clip" visible={() => leafList().length > 1}>
           <For each={leafList} key={(c: Cat) => c.id}>
-            {(c: Cat) => <Chip label={c.name} on={() => cs()?.leaf === c.id} onClick={() => pickLeaf(c.id)} />}
+            {(c: Cat) => <Chip label={c.name} on={() => (rev(), cs()?.leaf === c.id)} onClick={() => pickLeaf(c.id)} />}
           </For>
         </box>
       </box>
