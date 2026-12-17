@@ -27,3 +27,4 @@
 .dg-slider .fill, .dg-slider .thumb { background-color: var(--color-primary); }
 .dg-slider:hover .fill { background-color: var(--color-primary); }
 .dialog, .menu { border-radius: 20px; border-width: 0; }
+.cat-dd { border-radius: 20px; }

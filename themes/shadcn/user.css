@@ -26,3 +26,4 @@
 .dg-slider .fill, .dg-slider .thumb { background-color: var(--color-on-surface); }
 .dg-slider:hover .fill { background-color: var(--color-on-surface); }
 .chip.on { background-color: var(--color-on-surface); color: var(--color-surface); }
+.cat-dd { border-radius: 8px; }

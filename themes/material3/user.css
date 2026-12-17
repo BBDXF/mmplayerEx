@@ -24,3 +24,4 @@
 .dg-slider:hover .fill { background-color: var(--color-primary); }
 .page-title { font-weight: 600; }
 .nav-item { color: var(--color-on-surface); }
+.cat-dd { border-radius: 24px; }

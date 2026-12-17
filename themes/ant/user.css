@@ -25,3 +25,4 @@
 .dg-slider:hover .fill { background-color: var(--color-primary); }
 .page-title { font-size: 24px; font-weight: 600; }
 .btn { background-color: var(--color-control); }
+.cat-dd { border-radius: 6px; }

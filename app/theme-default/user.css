@@ -41,6 +41,10 @@
 .page-cover { border-radius: 12px; background-color: var(--color-surface-alt); box-shadow: 0 6px 20px var(--color-shadow); }
 .search:focus-within, .source-dd:focus { border-color: var(--color-primary); }
 .search, .source-dd { background-color: var(--color-surface-alt); border-color: var(--color-border); border-width: 1px; border-radius: 8px; }
+/* online page: category = solid accent, source = outlined accent, so the two read as different controls */
+.cat-dd { background-color: var(--color-primary); color: var(--color-on-primary); border-width: 0; border-radius: 8px; font-weight: 600; }
+.cat-dd:hover { background-color: var(--color-primary-hover); }
+.source-dd { border-color: var(--color-primary); }
 .page-head .search { background-color: var(--color-surface-alt); }
 
 /* ---- buttons: secondary = outline, primary action = filled pill, play = filled circle ---- */
