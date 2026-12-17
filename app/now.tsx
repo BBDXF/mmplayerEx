@@ -14,7 +14,7 @@ import * as CV from "./coverview.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
-import { isVideoPath, fullscreen } from "./video.js";
+import { isVideoTrack, fullscreen } from "./video.js";
 import * as LM from "./lyricmatch.js";
 import { ICON } from "./ctx.js";
 
@@ -22,7 +22,7 @@ export const SIZE = 320;
 const PAD = 5, ROW = 56, FOLLOW_PAUSE = 3000, CENTRE = 2;
 
 export const showLyrics = signal(true);
-const isVideoPathNow = () => isVideoPath(VM.track()?.path ?? "");
+const isVideoPathNow = () => isVideoTrack(VM.track());
 /** nothing playing: no track, or a restored queue entry nobody has started yet */
 const idle = () => !VM.track() || !S.started();
 /** the playing track is a local video: the "now" page then shows the video surface in the

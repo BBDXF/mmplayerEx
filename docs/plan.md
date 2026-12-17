@@ -13,10 +13,8 @@ v1.0.0（drawgui v0.4.0，libmmpv v0.1.0；TS + JSX），架构与模块见 `doc
 - 插件系统（兼容 andyplayer 的音乐 / 视频 / 歌词插件，id 为 `mm.<类型>.<名字>`）、插件管理页（含官方插件仓库安装）、在线页（分类 音乐 / 视频 / 歌词；推荐 / 搜索 / 专辑 / 歌单 / 电台；歌词搜索与预览应用）。
 - 数据目录：`mmplayer.json`，默认便携（见 `docs/config.md`）。
 
-## 待办：在线视频播放
-规范（`mmplayer-plugins` 的 `mmplayer-ex` 分支 README）已定：`getMediaSource` 可返回 `kind: 'video'` 与 `audioUrl`（分离的音频流，作为外挂音轨）。
-已用 mpv 实测：`loadfile <url> replace -1 audio-file=<audioUrl>,…`（选项值须用 `key=%字节长%值` 形式，URL 里有逗号）可同步播放 DASH 画面 + 音频，请求头对两路共用。
-宿主还缺：在线视频条目的识别（`isVideoPath` 只看扩展名；需要按插件 `type` / `kind` 判断，影响 now 页、播放栏、类型列、`video.show`）、`player.ts` 传入 `audio-file`、封面 / 默认图标的视频判断。
+## 在线视频播放（已实现）
+宿主按插件 `type: video` 识别在线视频条目（`video.isVideoTrack`），走视频面板与全屏；`getMediaSource` 的 `audioUrl` 以 mpv `audio-file=%字节长%值` 外挂，请求头对两路共用。
 
 ## 约定
 - 数据层不依赖 UI；派生状态在 `vm.ts`；视图只读 signal。

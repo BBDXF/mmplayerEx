@@ -8,7 +8,7 @@ import { ICON } from "./ctx.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
 import { ext, fmt } from "./util.js";
-import { isVideoPath } from "./video.js";
+import { isVideoTrack } from "./video.js";
 import type { Track } from "./model.js";
 
 const SLOTS = 18;
@@ -18,8 +18,8 @@ const two = (n: number) => String(n).padStart(2, "0");
 const when = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
 
 function rowsOf(t: Track): [string, string][] {
-  const r: [string, string][] = [["标题", t.title], ["类型", t.online ? "在线" : isVideoPath(t.path) ? "视频" : "音频"]];
-  if (!isVideoPath(t.path)) r.push(["歌手", t.artist], ["专辑", t.album]);
+  const r: [string, string][] = [["标题", t.title], ["类型", t.online ? (isVideoTrack(t) ? "在线视频" : "在线") : isVideoTrack(t) ? "视频" : "音频"]];
+  if (!isVideoTrack(t)) r.push(["歌手", t.artist], ["专辑", t.album]);
   if (t.albumArtist) r.push(["专辑艺术家", t.albumArtist]);
   if (t.year) r.push(["年份", String(t.year)]);
   if (t.trackNo) r.push(["曲目号", String(t.trackNo)]);

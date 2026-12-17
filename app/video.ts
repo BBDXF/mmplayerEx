@@ -28,6 +28,12 @@ import { chordId } from "./shortcuts.js";
 import type { Track } from "./model.js";
 
 export const isVideoPath = (p: string) => VIDEO.has(ext(p));
+/** a track shows the video surface: local video file, or an online item of a video plugin */
+export const isVideoTrack = (t: Track | null | undefined): boolean => {
+  if (!t) return false;
+  if (t.online) return S.plugins().find((p) => p.id === t.online!.plugin)?.type === "video";
+  return isVideoPath(t.path);
+};
 
 // env-gated logging (MMPLAYER_LOG=1 or MMPLAYER_DEBUG); render errors and chord-bind
 // failures are diagnostics and always print.

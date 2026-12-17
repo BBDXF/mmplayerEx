@@ -181,7 +181,7 @@ function failPlay(t: Track, msg: string) {
 function startOnline(t: Track, startAt: number, gen: number) {
   const o = t.online!;
   const info = S.plugins.peek().find((p) => p.id === o.plugin);
-  if (!info || info.type !== "music" || info.status !== "ok" || !info.enabled) return failPlay(t, `插件 ${o.plugin} 不可用`);
+  if (!info || (info.type !== "music" && info.type !== "video") || info.status !== "ok" || !info.enabled) return failPlay(t, `插件 ${o.plugin} 不可用`);
   resolving = true;
   plugins.call<any>(o.plugin, "getMediaSource", o.song, ((cfg.onlineQuality as Record<string, string> | undefined) ?? {})[o.plugin] ?? null).then((r) => {
     if (gen !== playGen) return; // user moved on
@@ -200,6 +200,7 @@ function startOnline(t: Track, startAt: number, gen: number) {
       else if (lk === "referer" || lk === "referrer") opts.push(opt("referrer", v));
       else hs.push(`${k}: ${v}`);
     }
+    if (okUrl(r.audioUrl)) opts.push(opt("audio-file", r.audioUrl)); // separate audio stream of a DASH-style video
     batch(() => {
       lastMpvError = "";
       srcState = { gen, urls, i: 0, opts, hs, startAt: o.song?.live === true ? 0 : startAt };
@@ -234,7 +235,7 @@ function onEnded() {
     next = 0;
   }
   const nt = next >= 0 ? pl.queue[next] : null;
-  const nextIsVideo = !!nt && !isOnline(nt) && video.isVideoPath(nt.path);
+  const nextIsVideo = !!nt && video.isVideoTrack(nt);
   log("player: onEnded() next=" + next + " nextIsVideo=" + nextIsVideo);
   if (!nextIsVideo) video.hide(); // seq end, or the next track is audio/online: nothing re-shows it
   if (next < 0) {
@@ -263,7 +264,7 @@ function playIndex0(i: number, startAt = 0) {
   const t = pl.queue[i];
   if (isOnline(t)) {
     try { mpv.command(["stop"]); } catch (e) {}
-    video.hide(); // online is audio-only (MVP): clear a video overlay left over from the previous track
+    if (video.isVideoTrack(t)) video.show(t); else video.hide();
     pl.loaded = false;
     dbg("resolve " + t.path);
     startOnline(t, startAt, gen);

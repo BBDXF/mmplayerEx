@@ -6,7 +6,8 @@ import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
 import { effect, signal, untrack } from "drawgui/reactive";
 import { ICON } from "./ctx.js";
-import { fmt, isVideo } from "./util.js";
+import { fmt } from "./util.js";
+import { isVideoTrack } from "./video.js";
 import * as PD from "./playlistdata.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
@@ -86,7 +87,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
   }
   const textOf = (col: number, r: number) => {
     const t = rows()[r];
-    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : col === 5 ? (t?.online ? "在线" : t && isVideo(t.path) ? "视频" : "音频") : (t?.online?.song?.live === true ? "[直播] " : "") + (t?.title ?? "");
+    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : col === 5 ? (t?.online ? (isVideoTrack(t) ? "在线视频" : "在线") : isVideoTrack(t) ? "视频" : "音频") : (t?.online?.song?.live === true ? "[直播] " : "") + (t?.title ?? "");
   };
   const cell = (r: number, col: number, node: ui.Node) => {
     let st = cells.get(node.handle);
@@ -111,7 +112,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
       return;
     }
     st.text!.set("text", textOf(col, r));
-    if (col === 1) { const tr = rows()[r] ?? null; CV.bind(st.img!, tr, 128, { node: st.ph!, video: !!tr && isVideo(tr.path) }); }
+    if (col === 1) { const tr = rows()[r] ?? null; CV.bind(st.img!, tr, 128, { node: st.ph!, video: isVideoTrack(tr) }); }
   };
 
   render(() => (

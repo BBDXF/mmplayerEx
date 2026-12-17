@@ -18,7 +18,7 @@ const volText = () => Math.round(S.muted() ? 0 : S.volume()) + "%";
 /** the playing track is a local video: the bar's cover slot shows a play glyph instead of
  * the art, adds a fullscreen toggle, and works whether the "now" page or the video
  * overlay is on screen. */
-const isVideo = () => video.isVideoPath(track()?.path ?? "");
+const isVideo = () => video.isVideoTrack(track());
 
 export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
   let ph!: ui.Image;
