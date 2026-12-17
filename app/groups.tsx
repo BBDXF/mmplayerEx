@@ -1,4 +1,4 @@
-// Group list (artists / albums / folders): a virtualized <list> of group rows on the left of the songs table. Look: .group-row in style.ts.
+// Group list (folders): a virtualized <list> of group rows on the left of the songs table. Look: .group-row in style.ts.
 import * as ui from "drawgui";
 import { render } from "drawgui/jsx";
 import { effect, untrack } from "drawgui/reactive";

@@ -231,7 +231,7 @@ export function setFolders(list: string[]) {
   scan();
 }
 
-// --- groups (artists / albums / folders) ------------------------------------------------------------------
+// --- groups (folders; artists() feeds the music page filter) ------------------------------------------------------------------
 const groupCache: Record<string, { v: number; list: Group[] }> = {};
 function groupBy(kind: string, keyOf: (t: Track) => string, labelOf: (t: Track, k: string) => string): Group[] {
   const c = groupCache[kind];
@@ -249,15 +249,9 @@ function groupBy(kind: string, keyOf: (t: Track) => string, labelOf: (t: Track, 
   return list;
 }
 export const artists = () => groupBy("artist", (t) => t.artist, (t) => t.artist);
-export const albums = () =>
-  groupBy("album", (t) => t.album + "\u0001" + (t.album === UNKNOWN_ALBUM ? "" : t.albumArtist || ""), (t) => t.album).map((g) => {
-    g.sub = [...new Set(g.tracks.map((t) => t.albumArtist || t.artist))].slice(0, 2).join(" / ");
-    g.tracks.sort((a, b) => a.trackNo - b.trackNo || (a.path < b.path ? -1 : 1));
-    return g;
-  });
 export const folders = () => groupBy("folder", (t) => t.root + "\u0001" + t.rel, (t) => (t.rel ? t.rel : base(t.root) || t.root));
-export function groupsOf(kind: GroupKind | string) {
-  return kind === "artists" ? artists() : kind === "albums" ? albums() : folders();
+export function groupsOf(_kind: GroupKind | string) {
+  return folders();
 }
 export const UNKNOWN = { artist: UNKNOWN_ARTIST, album: UNKNOWN_ALBUM };
 

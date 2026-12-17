@@ -5,7 +5,7 @@ import { cfg } from "./config.js";
 import type { PluginInfo, PluginLog, Playlist, PlayMode, Track, View } from "./model.js";
 
 // --- UI state ---
-/** kind: all | artists | albums | folders (arg = group key) | playlist (arg = id) | queue | settings | now */
+/** kind: all | folders (arg = group key) | playlist (arg = id) | queue | settings | now */
 export const view = signal<View>({ kind: "all", arg: null });
 export const search = signal("");
 /** library folders (mirrors cfg.folders; library.setFolders keeps both in step) */

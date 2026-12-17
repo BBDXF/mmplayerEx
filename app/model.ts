@@ -32,7 +32,7 @@ export interface Group {
   dur: number;
   sub?: string;
 }
-export type GroupKind = "artists" | "albums" | "folders";
+export type GroupKind = "folders";
 
 export interface Playlist { id: number; name: string; tracks: string[] }
 /** side map stored next to track-key lists (queue.json / playlists.json) for online tracks */
@@ -90,7 +90,7 @@ export interface LibraryState {
   version: number;
 }
 
-export type ViewKind = "all" | "artists" | "albums" | "folders" | "playlist" | "queue" | "settings" | "now" | "plugins" | "online";
+export type ViewKind = "all" | "folders" | "playlist" | "queue" | "settings" | "now" | "plugins" | "online";
 export interface View { kind: ViewKind | (string & {}); arg: any }
 
 export interface PluginVar { key: string; name: string; hint?: string; secret?: boolean; multiline?: boolean }

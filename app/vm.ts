@@ -10,12 +10,12 @@ import { searchItems } from "./search.js";
 import { cmp, isVideo } from "./util.js";
 import type { FoundLyrics, Group, GroupKind, Playlist, Track } from "./model.js";
 
-export const GROUPS: Record<GroupKind, string> = { artists: "歌手", albums: "专辑", folders: "文件夹" };
+export const GROUPS: Record<GroupKind, string> = { folders: "文件夹" };
 export const TITLES: Record<string, string> = { all: "全部媒体", queue: "播放队列", settings: "设置", plugins: "插件", online: "在线", now: "正在播放", ...GROUPS };
 
 export const kind = () => S.view().kind;
 export const groupKind = computed<GroupKind | null>(() => (S.view().kind in GROUPS ? (S.view().kind as GroupKind) : null));
-/** groups of the current artists / albums / folders view, filtered by the search box */
+/** groups of the current folders view, filtered by the search box */
 export const groups = computed<Group[]>(() => {
   const k = groupKind();
   S.libRev();
