@@ -20,6 +20,7 @@ const COLUMNS = [
   { title: "歌手", width: 80, min: 80, flex: 2, sortable: true },
   { title: "专辑", width: 80, min: 80, flex: 2, sortable: true },
   { title: "时长", width: 70, min: 56, resizable: false, sortable: true, align: "right" as const },
+  { title: "类型", width: 64, min: 56, resizable: false, align: "center" as const },
   { title: "", width: 156, min: 156, resizable: false },
 ];
 
@@ -66,7 +67,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
       const cv = ui.box(cell, { class: "cover cover-row", width: 44, height: 44, shrink: 0, overflow: "clip", margin_r: 12 });
       st.img = ui.image(cv, { width: 44, height: 44, image_fit: "cover", visible: false });
       st.text = label(cell, {});
-    } else if (col === 5) {
+    } else if (col === 6) {
       const mkb = (name: string, icon: string) => {
         const b = ui.button(cell, { class: name === "rm" ? "ghost row-btn danger" : "ghost row-btn", width: 32, height: 30, icon: ICON[icon] || undefined });
         b.on("activate", () => act(name, st.row, b));
@@ -78,13 +79,13 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
       st.rm = mkb("rm", "close");
       st.more = mkb("more", "list");
     } else {
-      st.text = label(cell, col === 0 || col === 4 ? { text_align: "right" } : {});
+      st.text = label(cell, col === 0 || col === 4 ? { text_align: "right" } : col === 5 ? { text_align: "center" } : {});
     }
     return st;
   }
   const textOf = (col: number, r: number) => {
     const t = rows()[r];
-    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : (t?.online?.song?.live === true ? "[直播] " : "") + (t && isVideo(t.path) ? "[视频] " : "") + (t?.title ?? "");
+    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : col === 5 ? (t?.online ? "在线" : t && isVideo(t.path) ? "视频" : "音频") : (t?.online?.song?.live === true ? "[直播] " : "") + (t?.title ?? "");
   };
   const cell = (r: number, col: number, node: ui.Node) => {
     let st = cells.get(node.handle);
@@ -94,9 +95,9 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
     // only the title of the playing entry is highlighted, and only in the queue page
     const m = VM.source.peek().mode;
     const cur = isCur(r);
-    node.set("class", "tc" + (col >= 2 && col <= 4 ? " sec" : "") + (cur ? (col === 1 ? " playing" : " cur") : ""));
+    node.set("class", "tc" + (col >= 2 && col <= 5 ? " sec" : "") + (cur ? (col === 1 ? " playing" : " cur") : ""));
     if (col === 0 && m === "online" && r >= rows().length - 8 && nearEnd) setTimeout(nearEnd, 0); // auto paging
-    if (col === 5) {
+    if (col === 6) {
       const q = m === "queue" || m === "playlist", on = m === "online";
       st.add!.set("visible", !q);
       st.more!.set("visible", on);

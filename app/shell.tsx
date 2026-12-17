@@ -50,7 +50,7 @@ export function build() {
         <box class="sidebar" direction="column" width={232} height="100%" shrink={0} padding_l={16} padding_r={16} padding_t={16} padding_b={16} gap={2}
           visible={() => !chromeHidden()}>
           <text class="nav-title" width="100%" padding_l={14} text="媒体库" />
-          {nav("all")}{nav("audio")}{nav("video")}{nav("artists")}{nav("albums")}{nav("folders")}{nav("now")}{nav("queue")}{nav("online")}
+          {nav("all")}{nav("audio")}{nav("video")}{nav("folders")}{nav("now")}{nav("queue")}{nav("online")}
           <box class="nav-head" direction="row" align="center" width="100%" height={32} shrink={0} margin_t={6}>
             <text class="nav-title" grow={1} padding_l={14} text="歌单" />
             <button class="ghost btn-new-playlist" width={26} height={28} icon={ICON.add || undefined} tooltip="新建歌单" ref={(b) => { n.plAdd = b; }} />
