@@ -121,7 +121,7 @@
 .dg-slider:hover .thumb, .dg-slider .thumb:active { opacity: 1; }
 
 /* ---- now playing ---- */
-.now-view { background-color: transparent; }
+.now-view, .now-idle { background-color: transparent; }
 .now-side, .now-info, .now-lyrics { background-color: transparent; }
 .now-cover { border-radius: 14px; box-shadow: 0 16px 40px var(--color-shadow); }
 .cover-note-big { color: var(--color-on-surface-muted); font-size: 96px; }
