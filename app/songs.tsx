@@ -24,7 +24,7 @@ const COLUMNS = [
   { title: "", width: 156, min: 156, resizable: false },
 ];
 
-interface Cell { m?: string; row: number; col: number; img?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
+interface Cell { m?: string; row: number; col: number; img?: ui.Image; ph?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
 
 /** hooks: addTo(tracks, anchorNode) opens the "add to playlist" menu; nearEnd() = a row near the end of the online list was bound (load the next page); note(text) = status line. */
 export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }: { info?: (t: Track) => void; addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void }) {
@@ -64,7 +64,8 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
   function build(col: number, cell: ui.Node): Cell {
     const st: Cell = { row: -1, col };
     if (col === 1) {
-      const cv = ui.box(cell, { class: "cover cover-row", width: 44, height: 44, shrink: 0, overflow: "clip", margin_r: 12 });
+      const cv = ui.box(cell, { class: "cover cover-row", direction: "column", align: "center", justify: "center", width: 44, height: 44, shrink: 0, overflow: "clip", margin_r: 12 });
+      st.ph = ui.image(cv, { width: 22, height: 22, image_fit: "contain" });
       st.img = ui.image(cv, { width: 44, height: 44, image_fit: "cover", visible: false });
       st.text = label(cell, {});
     } else if (col === 6) {
@@ -110,7 +111,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
       return;
     }
     st.text!.set("text", textOf(col, r));
-    if (col === 1) CV.bind(st.img!, rows()[r] ?? null, 128);
+    if (col === 1) { const tr = rows()[r] ?? null; CV.bind(st.img!, tr, 128, { node: st.ph!, video: !!tr && isVideo(tr.path) }); }
   };
 
   render(() => (

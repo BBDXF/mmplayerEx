@@ -28,6 +28,7 @@ const local = () => plain() && S.view().kind !== "online";
 /** Builds the tree under the window root; returns the named nodes. */
 export function build() {
   const n: any = { nav: {}, act: [] };
+  let phPage: ui.Image;
   // Fullscreen hides the app chrome (titlebar, sidebar, page header, player bar) and drops
   // the page padding so the now page's video surface fills the entire window; everything
   // returns on exit (controls live in the surface's own fullscreen control bar).
@@ -64,8 +65,8 @@ export function build() {
           <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
             visible={() => !chromeHidden()}>
             <box class="cover page-cover" direction="column" align="center" justify="center" width={136} height={136} shrink={0} overflow="clip" visible={big}>
-              <image width={136} height={136} image_fit="contain" visible={false} ref={(i) => { effect(() => { CV.bind(i, big() ? VM.rows()[0] ?? null : null, 256); }); }} />
-              <text class="cover-note" width={136} height={136} text_align="center" text="♪" />
+              <image width={64} height={64} image_fit="contain" ref={(i) => { phPage = i; }} />
+              <image width={136} height={136} image_fit="contain" visible={false} ref={(i) => { effect(() => { const t = big() ? VM.rows()[0] ?? null : null; CV.bind(i, t, 256, { node: phPage, video: !!t && isVideo(t.path) }); }); }} />
             </box>
             <box class="page-titles" direction="column" grow={1} shrink={1} min_width={0} gap={2}>
               <text class="page-title" width="100%" text={VM.title} ref={(t) => { n.title = t; }} />

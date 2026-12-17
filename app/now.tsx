@@ -39,7 +39,7 @@ export function create(parent: ui.Node) {
   const active = () => S.view().kind === "now";
   let pausedUntil = 0; // manual scrolling pauses auto-follow
   let match!: ReturnType<typeof LM.create>;
-  let root!: ui.Box, audio!: ui.Box, videoArea!: ui.Box, img!: ui.Image, list!: ui.List;
+  let phNow!: ui.Image, root!: ui.Box, audio!: ui.Box, videoArea!: ui.Box, img!: ui.Image, list!: ui.List;
   const rowsState = new Map<number, { root: ui.Node; row: number; text: ui.Text; tr: ui.Text }>();
 
   const bindRow = (row: number, r: ui.Node) => {
@@ -76,8 +76,8 @@ export function create(parent: ui.Node) {
         visible={() => !idle() && !isVideoPathNow()}>
         <box class="now-side" direction="column" align="start" justify="center" width={SIZE} shrink={0} gap={20}>
           <box class="cover now-cover" width={SIZE} height={SIZE} shrink={0} overflow="clip">
+            <image width={SIZE / 2.5} height={SIZE / 2.5} image_fit="contain" ref={(i) => { phNow = i; }} />
             <image width={SIZE} height={SIZE} image_fit="cover" visible={false} ref={(i) => { img = i; }} />
-            <text class="cover-note-big" width={SIZE} height={SIZE} text_align="center" text="♪" visible={() => !VM.hasCover()} />
           </box>
           <box class="now-info" direction="column" justify="center" width={SIZE} shrink={1} gap={6}>
             <text class="now-title" width="100%" text={() => VM.track()?.title ?? "未在播放"} />
@@ -117,7 +117,7 @@ export function create(parent: ui.Node) {
   effect(() => {
     if (!active() || isVideoPathNow()) return;
     const t = VM.track();
-    CV.bind(img, VM.hasCover() && t ? t : null, SIZE * 2);
+    CV.bind(img, VM.hasCover() && t ? t : null, SIZE * 2, { node: phNow, video: false });
   });
   // lyrics: repaint rows when the lyrics / current line change; keep the current line centred
   let lastLyr: unknown = null, wasShown = false;

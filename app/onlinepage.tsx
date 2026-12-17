@@ -380,24 +380,25 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const kindTag = (a: any) => { const k = a?.extra?.kind; return k === "playlist" ? "歌单" : k === "album" ? "专辑" : k === "favorite" ? "收藏夹" : k === "season" ? "合集" : k === "video" ? "视频" : ""; };
 
   // --- album rows (look = groups.tsx rows) ---
-  interface ARow { row: number; img: ui.Image; name: ui.Text; sub: ui.Text }
+  interface ARow { row: number; img: ui.Image; ph: ui.Image; name: ui.Text; sub: ui.Text }
   const arows = new Map<number, ARow>();
   let alist!: ui.List;
   const bindAlbum = (i: number, r: ui.Node) => {
     let st = arows.get(r.handle);
     if (!st) {
       const row = ui.box(r, { class: "row-box", direction: "row", align: "center", width: "100%", height: 56, gap: 10, padding_l: 10, padding_r: 10 });
-      const cv = ui.box(row, { class: "cover", width: 40, height: 40, shrink: 0, overflow: "clip" });
+      const cv = ui.box(row, { class: "cover", direction: "column", align: "center", justify: "center", width: 40, height: 40, shrink: 0, overflow: "clip" });
+      const ph = ui.image(cv, { width: 20, height: 20, image_fit: "contain" });
       const img = ui.image(cv, { width: 40, height: 40, image_fit: "cover", visible: false });
       const box = ui.box(row, { class: "row-box", direction: "column", justify: "center", grow: 1, shrink: 1, min_width: 0, gap: 2 });
-      arows.set(r.handle, (st = { row: -1, img, name: ui.text(box, { class: "group-name", width: "100%" }), sub: ui.text(box, { class: "group-sub", width: "100%" }) }));
+      arows.set(r.handle, (st = { row: -1, img, ph, name: ui.text(box, { class: "group-name", width: "100%" }), sub: ui.text(box, { class: "group-sub", width: "100%" }) }));
     }
     st.row = i;
     const a = albumRows.peek()[i];
     r.set("class", "group-row");
     st.name.set("text", a ? String(a.title) : "");
     st.sub.set("text", a ? [kindTag(a), a.artist, a.count ? `${a.count} 首` : ""].filter((x) => x != null && String(x).trim() !== "").map(String).join(" · ") : "");
-    CV.bind(st.img, a ? trackFromSong(effPid(), { id: "album:" + String(a.id), title: String(a.title), artwork: a.artwork }) : null, 128);
+    CV.bind(st.img, a ? trackFromSong(effPid(), { id: "album:" + String(a.id), title: String(a.title), artwork: a.artwork }) : null, 128, { node: st.ph, video: kindTag(a) === "视频" });
     if (a && i >= albumRows.peek().length - 6) setTimeout(() => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, 0);
   };
 

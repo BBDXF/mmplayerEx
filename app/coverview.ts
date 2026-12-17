@@ -7,7 +7,7 @@
 //  * we hold one caller reference per cached image (LRU of MAX_IMAGES, released on eviction); nodes hold their own.
 import * as ui from "drawgui";
 import { dg } from "drawgui";
-import { K, app } from "./ctx.js";
+import { K, app, ICON } from "./ctx.js";
 import { coverKey, peek, coverBytes, onReady } from "./covers.js";
 
 const PER_TICK = 2, MAX_IMAGES = 600;
@@ -19,15 +19,20 @@ const queue: ui.NodeLike[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null, listening = false;
 export const stats = { reads: 0, decodes: 0, loaded: 0 };
 
+const phs = new Map<any, any>(); // cover node -> its default-glyph sibling (visible while no picture is shown)
 function hide(node: any) {
   ui.setProp(node, "visible", false);
   shown.delete(node);
+  const ph = phs.get(node);
+  if (ph) ui.setProp(ph, "visible", true);
 }
 function show(node: any, key: string, e: any) {
   try {
     dg.dg_node_set_image_id(ui.unwrap(node), e.id);
     ui.setProp(node, "visible", true);
     shown.set(node, key);
+    const ph = phs.get(node);
+    if (ph) ui.setProp(ph, "visible", false);
   } catch (err) { want.delete(node); shown.delete(node); } // node destroyed before the async load finished
 }
 function evict() {
@@ -82,8 +87,13 @@ onReady((k) => {
   if (queue.length && timer === null) timer = setTimeout(pump, 0);
 });
 /** `max`: longest side in px to keep (≈2x the shown size; use the same value for the same album to share one decode). t = null clears the node. */
-export function bind(node: any, t: any, max = 128) {
+export function bind(node: any, t: any, max = 128, ph?: { node: any; video?: boolean }) {
   node = ui.unwrap(node); // key the maps by the raw handle
+  if (ph) {
+    if (phs.get(node) !== ph.node) phs.set(node, ph.node);
+    try { dg.dg_node_set_image_id(ui.unwrap(ph.node), ph.video ? ICON.phVideo : ICON.phMusic); } catch { /* node gone */ }
+    ui.setProp(ph.node, "visible", !shown.has(node));
+  }
   if (!listening) { listening = true; ui.on(null, "image_loaded", onLoaded); }
   if (!t) { want.set(node, null); return hide(node); }
   const key = coverKey(t) + "\0" + max;

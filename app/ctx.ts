@@ -52,6 +52,11 @@ for (const n of ["music-note", "video", "home", "person", "album", "folder-open"
   const id = dg.dg_app_load_icon(app, n, "filled", 0);
   ICON[n + "-f"] = id > 0 ? id : ICON[n];
 }
+// default cover glyphs (shown until / unless a real picture is found): a fixed muted grey reads on both variants
+for (const [k, n] of [["phMusic", "music-note"], ["phVideo", "video"]]) {
+  const id = dg.dg_app_load_icon(app, n, "regular", 0x99888888);
+  ICON[k] = id > 0 ? id : 0;
+}
 dg.dg_app_set_image_cache_limit(app, 96n * 1024n * 1024n);
 
 export const window = ui.createWindow(app, {
