@@ -21,8 +21,9 @@ const plain = () => { const k = S.view().kind; return k !== "settings" && k !== 
 /** the global search box filters local lists only */
 /** online page without rows: the table box collapses (hiding it would blank the window) and the state box takes the room */
 const collapsed = () => S.view().kind === "online" && S.onlineRows().length === 0;
-/** album / artist / folder / playlist pages get the big header (cover + accent play button) */
-const big = () => !!VM.groupKind() || S.view().kind === "playlist";
+/** playlist pages get the big header (cover + accent play button); the folders page uses a compact one without a cover */
+const big = () => S.view().kind === "playlist";
+const compact = () => S.view().kind === "online" || !!VM.groupKind();
 const local = () => plain() && S.view().kind !== "online";
 
 /** Builds the tree under the window root; returns the named nodes. */
@@ -73,7 +74,7 @@ export function build() {
           {nav("plugins")}{nav("settings")}
         </box>
         <box class="main" direction="column" grow={1} shrink={1} height="100%" min_width={0} ref={(m) => { n.main = m; }}>
-          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : S.view().kind === "online" ? 64 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
+          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : compact() ? 64 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
             visible={() => !chromeHidden()}>
             <box class="cover page-cover" direction="column" align="center" justify="center" width={136} height={136} shrink={0} overflow="clip" visible={big}>
               <image width={64} height={64} image_fit="contain" ref={(i) => { phPage = i; }} />
