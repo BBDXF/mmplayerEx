@@ -10,6 +10,9 @@ import * as S from "./store.js";
 import * as tray from "./tray.js";
 
 export const PROJECT_URL = "https://github.com/BBDXF/mmplayer";
+/** plugin spec (audio / video / lyrics) and runnable examples, maintained in the plugin repository */
+export const PLUGIN_SPEC_URL = "https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md";
+export const PLUGIN_EXAMPLES_URL = "https://github.com/BBDXF/mmplayer-plugins/tree/main/examples";
 export { VERSION };
 
 const safe = <T,>(f: () => T): T | undefined => { try { return f(); } catch { return undefined; } };

@@ -22,7 +22,7 @@ var plugin = {
 ```
 
 Rules: `id` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`; `name` 1..100 chars; `version` 1..40;
-`type` is `music`, `video` or `lyrics` (`video` plugins use the same `search` / `recommend` / `getMediaSource` calls as `music`; the host lists them under the 视频 category of the online page). The complete plugin spec (audio / video / lyrics: manifest, item and result shapes, the `getMediaSource` return value, demos) is maintained with the plugin repository: https://github.com/BBDXF/mmplayer-plugins/tree/mmplayer-ex. `description` is optional (<= 1000 chars): a one-paragraph note on
+`type` is `music`, `video` or `lyrics` (`video` plugins use the same `search` / `recommend` / `getMediaSource` calls as `music`; the host lists them under the 视频 category of the online page). The complete plugin spec (audio / video / lyrics: manifest, item and result shapes, the `getMediaSource` return value, demos) is maintained with the plugin repository: https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md (examples: https://github.com/BBDXF/mmplayer-plugins/tree/main/examples; Settings -> About links to both). `description` is optional (<= 1000 chars): a one-paragraph note on
 what the source is and how to configure it (cookies, `serverUrl`, ...), shown in the detail pane.
 `capabilities` = the functions that really exist on `plugin`.
 All functions are synchronous (a returned thenable is an error); results must be JSON-serialisable (max 3 MB).

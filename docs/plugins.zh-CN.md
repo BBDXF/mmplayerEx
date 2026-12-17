@@ -21,7 +21,7 @@ var plugin = {
 ```
 
 规则：`id` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`；`name` 1..100 字符；`version` 1..40；
-`type` 为 `music`、`video` 或 `lyrics`（`video` 插件与 `music` 使用相同的 `search` / `recommend` / `getMediaSource` 调用，宿主把它列在在线页的“视频”分类下）。完整的插件规范（音频 / 视频 / 歌词：清单、条目与结果结构、`getMediaSource` 返回值、demo）随插件仓库维护：https://github.com/BBDXF/mmplayer-plugins/tree/mmplayer-ex。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
+`type` 为 `music`、`video` 或 `lyrics`（`video` 插件与 `music` 使用相同的 `search` / `recommend` / `getMediaSource` 调用，宿主把它列在在线页的“视频”分类下）。完整的插件规范（音频 / 视频 / 歌词：清单、条目与结果结构、`getMediaSource` 返回值、demo）随插件仓库维护：https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md（示例：https://github.com/BBDXF/mmplayer-plugins/tree/main/examples；设置 → 关于页有这两个链接）。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
 （cookies、`serverUrl` 等），显示在插件详情页。`capabilities` = `plugin` 上实际存在的函数名。
 所有函数同步（返回 thenable 视为错误）；结果须可 JSON 序列化（最大 3 MB）。
 

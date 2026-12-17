@@ -94,13 +94,15 @@ export function create(parent: ui.Node, { onAdd, onTheme, onPickTheme }: { onAdd
         <box class="set-card" direction="column" width="100%" shrink={0}>
           <box class="set-head" direction="column" width="100%" gap={2} padding_l={16} padding_r={16} padding_t={16} padding_b={12} shrink={0}>
             <text class="section-title" width="100%" text={() => "mmplayer " + A.VERSION} />
-            <text class="scan-status" width="100%" text="便携音乐播放器（drawgui + libmpv）" />
+            <text class="scan-status" width="100%" text="便携音乐 + 视频播放器（drawgui + libmpv）" />
           </box>
           {div()}
           <box class="set-kv" direction="column" width="100%" gap={6} padding_l={16} padding_r={16} padding_t={12} padding_b={12} shrink={0}>
             {["drawgui ABI", "libmpv", "FFmpeg"].map((k) => kv(k, () => { S.view(); return A.components().find((c) => c[0] === k)?.[1] ?? "—"; }))}
             {kv("数据目录", dataDirInfo.dir + " (" + dataDirInfo.mode + (dataDirInfo.reason ? "，回退：" + dataDirInfo.reason : "") + ")")}
             {kv("项目主页", A.PROJECT_URL)}
+            {kv("插件规范", A.PLUGIN_SPEC_URL)}
+            {kv("插件示例", A.PLUGIN_EXAMPLES_URL)}
           </box>
           {div()}
           <box class="set-actions" direction="row" align="center" width="100%" gap={8} padding_l={16} padding_r={16} padding_t={12} padding_b={12} shrink={0}>
@@ -108,6 +110,7 @@ export function create(parent: ui.Node, { onAdd, onTheme, onPickTheme }: { onAdd
             <button class="btn" height={32} padding_l={12} padding_r={12} shrink={0} text="许可证文件夹" visible={() => lic() !== ""} onActivate={() => sys.openPath(lic.peek())} />
             <button class="btn" height={32} padding_l={12} padding_r={12} shrink={0} text="复制诊断信息" onActivate={() => { copied.set(dg.dg_app_set_clipboard_text(app, A.diagnostics()) === 0 ? "已复制到剪贴板" : "复制失败"); }} />
             <button class="btn" height={32} padding_l={12} padding_r={12} shrink={0} text="项目主页" onActivate={() => sys.openPath(A.PROJECT_URL)} />
+            <button class="btn" height={32} padding_l={12} padding_r={12} shrink={0} text="插件规范" onActivate={() => sys.openPath(A.PLUGIN_SPEC_URL)} />
             <text class="scan-status" grow={1} shrink={1} min_width={0} text={() => copied()} />
           </box>
           {div()}
