@@ -9,7 +9,9 @@ import * as VM from "./vm.js";
 import * as PB from "./playerbar.js";
 import * as CV from "./coverview.js";
 import * as video from "./video.js";
-import { effect } from "drawgui/reactive";
+import { effect, untrack } from "drawgui/reactive";
+import * as L from "./library.js";
+import { isVideo } from "./util.js";
 
 const NAV: [string, string, string][] = [
   ["all", "全部", "home"], ["audio", "音乐", "music-note"], ["video", "视频", "video"], ["artists", "歌手", "person"], ["albums", "专辑", "album"], ["folders", "文件夹", "folder-open"],
@@ -69,6 +71,23 @@ export function build() {
               <text class="page-title" width="100%" text={VM.title} ref={(t) => { n.title = t; }} />
               <text class="page-sub" width="100%" text={VM.sub} ref={(t) => { n.sub = t; }} />
             </box>
+            <dropdown class="dg-dropdown artist-dd" width={168} height={34} shrink={0} tooltip="按歌手筛选" visible={VM.isMusicPage}
+              ref={(d) => {
+                let keys: (string | null)[] = [null];
+                effect(() => {
+                  S.libRev();
+                  const gs = VM.isMusicPage() ? L.artists().filter((g) => g.tracks.some((t) => !isVideo(t.path))) : [];
+                  untrack(() => {
+                    keys = [null, ...gs.map((g) => g.key as string)];
+                    d.set("items", [[1, "全部歌手"], ...gs.map((g, i) => [i + 2, g.label])]);
+                    const cur = VM.artistFilter.peek(), i = cur === null ? 0 : keys.indexOf(cur);
+                    if (i < 0) VM.artistFilter.set(null);
+                    d.select(i < 0 ? 1 : i + 1);
+                  });
+                });
+                n.artistDd = d;
+                ui.on(d, "select", (e: any) => VM.artistFilter.set(keys[e.key - 1] ?? null));
+              }} />
             <text_field class="search" width={240} height={34} visible={local} placeholder={() => { const g = VM.groupKind(); return g ? "搜索" + VM.GROUPS[g] : "搜索歌曲、歌手、专辑，支持拼音"; }}
               ref={(t) => { n.search = t; }} />
             {[0, 1, 2].map((i) => <button class="btn" width={112} height={34} visible={false} ref={(b) => { n.act[i] = b; }} />)}

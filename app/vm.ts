@@ -29,6 +29,10 @@ export const curPlaylist = computed<Playlist | undefined>(() => {
   return S.view().kind === "playlist" ? all.find((p) => p.id === S.view().arg) : undefined;
 });
 
+/** artist narrowing of the music page (null = all artists); lives only while view = all/audio */
+export const artistFilter = signal<string | null>(null);
+export const isMusicPage = () => S.view().kind === "all" && S.view().arg === "audio";
+
 export type Source =
   | { mode: "lib" | "group" | "queue"; tracks: Track[]; playlist?: undefined }
   | { mode: "online"; tracks: Track[]; playlist?: undefined }
@@ -42,7 +46,7 @@ export const source = computed<Source>(() => {
   if (groupKind()) return { mode: "group", tracks: curGroup()?.tracks ?? [] };
   S.libRev();
   const t = S.view().arg; // "audio" | "video" narrows the all-media list by type
-  return { mode: "lib", tracks: t === "video" ? L.lib.tracks.filter((x) => isVideo(x.path)) : t === "audio" ? L.lib.tracks.filter((x) => !isVideo(x.path)) : L.lib.tracks };
+  return { mode: "lib", tracks: t === "video" ? L.lib.tracks.filter((x) => isVideo(x.path)) : t === "audio" ? L.lib.tracks.filter((x) => !isVideo(x.path) && (artistFilter() === null || x.artist === artistFilter())) : L.lib.tracks };
 });
 
 // --- sorting (in memory, per source kind: all songs / one group) ---
