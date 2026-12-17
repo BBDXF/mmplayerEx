@@ -11,7 +11,7 @@ mmplayer 运行 **andyplayer 插件格式**的脚本（参见 andyplayer 的 `do
 ```js
 var plugin = {
   id: 'my.music', name: 'My Music', version: '1.0.0', author: 'me',
-  type: 'music',                       // 'music' | 'lyrics'
+  type: 'music',                       // 'music' | 'video' | 'lyrics'
   description: '...',                  // 可选：用途 + 配置说明（<= 1000 字符）
   userVariables: [],                   // 可选：设置表单（用 env.get 读取）
   searchTypes: ['song'],               // 可选
@@ -21,7 +21,7 @@ var plugin = {
 ```
 
 规则：`id` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`；`name` 1..100 字符；`version` 1..40；
-`type` 为 `music` 或 `lyrics`。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
+`type` 为 `music`、`video` 或 `lyrics`（`video` 插件与 `music` 使用相同的 `search` / `recommend` / `getMediaSource` 调用，宿主把它列在在线页的“视频”分类下）。完整的插件规范（音频 / 视频 / 歌词：清单、条目与结果结构、`getMediaSource` 返回值、demo）随插件仓库维护：https://github.com/BBDXF/mmplayer-plugins/tree/mmplayer-ex。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
 （cookies、`serverUrl` 等），显示在插件详情页。`capabilities` = `plugin` 上实际存在的函数名。
 所有函数同步（返回 thenable 视为错误）；结果须可 JSON 序列化（最大 3 MB）。
 
@@ -82,15 +82,19 @@ mmplayer 不做拼接，如插件在加载时需要它们，请自行把它们�
 接口：`setEnabled`、`setEnv` / `getEnv`（若插件定义了 `onConfigChanged(key)` 则调用）、`remove`、`importFile`、
 `installText` / `importFromUrl`（从 URL 或粘贴的源码安装）、`call<T>(id, fn, ...args)`、`enabledOf(type)`。示例：`examples/plugins/example-music.js`、`example-lyrics.js`（复制到插件目录即可；id 以 `example.` 开头的示例插件默认**关闭**，在插件页手动打开，选择记在 `plugins.json` 的 `enabled` 里）。
 
-插件 id 统一在一个命名空间下：音乐源为 `mm.*`，歌词插件为 `mm.lyrics.*`。改名前安装的插件（旧的 `builtin.*` / `dev.*` id）在首次启动时自动迁移：脚本文件改名并重写其中的 `id`，已保存的设置（`plugins.json` 的 env / enabled / disabled、`plugin-storage`）以及歌单 / 队列里的 `online:<id>:<songId>` key 一并跟随。
+插件 id 统一在带类型的命名空间下：音乐源为 `mm.music.<名字>`，视频源为 `mm.video.<名字>`，歌词插件为 `mm.lyrics.<名字>`（示例保持 `example.*`）。以旧 id（`builtin.*`、`dev.*`、`mm.<名字>`）安装的插件在首次启动时自动迁移：脚本文件改名并重写其中的 `id`，已保存的设置（`plugins.json` 的 env / enabled / disabled、`plugin-storage`）、歌单 / 队列里的 `online:<id>:<songId>` key 以及 `onlineSource` 一并跟随。
 
 ## 插件页
 
-侧栏“插件”（`app/pluginsview.tsx`）：左侧列表（名称、`vX · 类型`、状态点、启用开关），右侧详情：元数据、简介（`description`）、功能、加载错误、
+侧栏“插件”（`app/pluginsview.tsx`）：左侧列表（按 音乐 → 视频 → 歌词 排序；名称、`vX · 类型`、状态点、启用开关），右侧详情：元数据、简介（`description`）、功能、加载错误、
 按 `userVariables` 生成的配置表单（“保存”经 `setEnv` 写入）、该插件最近 200 行日志（可清空）、删除（带确认）。
 工具栏：重新扫描、打开插件文件夹（`sys.openPath`：xdg-open / ShellExecute / open）、显示文件夹路径；页面可见时把 `.js`
 文件拖到窗口即导入（`importFile`）。目录监视（`setWatching`）仅在该页可见时运行。
 已知缺口：drawgui 的 text_field 暂无密码遮罩，`secret` 变量目前明文显示。
+
+## 官方插件仓库
+
+插件页有按钮 **官方插件仓库**：通过 GitHub contents 接口列出 `https://github.com/BBDXF/mmplayer-plugins`（分支 `mmplayer-ex`，目录 `plugins/`）里的插件，点击某项即按 URL 安装方式安装。文件名 `<类型>-<名字>.js` 对应 id `mm.<类型>.<名字>`（`music-x.js`、`video-x.js`、`lyrics-x.js`）。尚不支持清单里的 `login`（网页登录取 Cookie）和 `getUserInfo`，需手动把 Cookie 粘贴到插件设置。
 
 ## 从 URL 或源码安装
 
@@ -125,10 +129,14 @@ mmplayer 不做拼接，如插件在加载时需要它们，请自行把它们�
 `online:<pluginId>:<songId>`，key 相同即同一首歌。`queue.json` 与 `playlists.json` 保存 key 字符串，并增加 side map
 `online: {"<key>": {plugin, song}}`（只写被引用的条目；没有歌单含在线歌曲时 `playlists.json` 仍是纯数组，否则为 `{playlists, online}`），
 重启后据此重建曲目；插件缺失 / 被禁用时条目保留，播放时报“插件 X 不可用”。
-播放地址从不保存：播放时才调用 `getMediaSource(song)`，仅接受 `http(s)` 地址，`headers` 交给 mpv（User-Agent / Referer 作为 mpv 选项，
+播放地址从不保存：播放时才调用 `getMediaSource(song, qualityId)`（返回字段：`url`、`kind`、`audioUrl`、`headers`、`backupUrls`，另有仅供展示的 `quality` / `mime`；宿主目前读取 `url`、`headers`、`backupUrls`，`kind` / `audioUrl` 预留给在线视频），仅接受 `http(s)` 地址，`headers` 交给 mpv（User-Agent / Referer 作为 mpv 选项，
 其余走 `http-header-fields`），按序尝试 `backupUrls`，已被切走的曲目的迟到结果会被丢弃。`live` 歌曲无时长、忽略 seek。
 歌词：先用该插件自己的 `getLyric(song)`，再走歌词插件；封面通过 `http` 模块取 `artwork` 地址。
 
 ## 在线页
 
-侧栏“在线”列出已启用的音乐插件（下拉框，记在 config.json 的 `onlineSource`）、搜索框和推荐分类。关键词为空时调用 `recommend(page, categoryId)`；有关键词调用 `search(keyword, page, type)`，类型 chip（歌曲 / 专辑 / 歌单）按 `plugin.searchTypes`（宿主默认 song，有 `getAlbumInfo` 时加 album）。结果为 `{items?, albums?, hasMore}`：歌曲进入通用歌曲表，专辑/歌单显示为封面列表（样式同分组列表），两者都有时用 chip 切换。点开专辑/歌单在页内显示详情（返回、封面、标题、作者、数量），歌曲来自 `getAlbumInfo(album, page)`（自动翻页，最多 2000；详情里的 `albums` 子目录再次列出，可逐级返回），并提供“播放全部 / 添加全部到队列 / 添加全部到歌单”，先读完剩余页（显示进度，截断会提示）。搜索框内容匹配 `^(https?://|BV|ml\d|mid:)` 时先调用 `resolveUrl`（歌曲 → 列表，专辑 → 详情），失败再普通搜索。行内“更多”菜单：打开专辑（歌曲带 `albumRef`）、音质（`getQualities`，选择按插件存入 config.json 的 `onlineQuality`，播放时作为 `getMediaSource` 第 2 参数）。直播歌曲显示“[直播]”。
+侧栏“在线”一行内依次是：**分类下拉**（音乐 / 视频 / 歌词，记在 config.json 的 `onlineCategory`，决定列出哪种类型的插件）、**来源下拉**（该类型下已启用的插件，记在 `onlineSource`）、搜索框和搜索按钮。搜索只查询当前来源。页头只显示标题，数量显示在列表底部（“已加载 N 项” / “共 N 项 · 没有更多了”）。
+
+- **音乐 / 视频**：关键词为空时显示推荐：`getRecommendCategories()`（一级或两级）给出分类 chip，`recommend(page, categoryId)` 给出结果；有关键词调用 `search(keyword, page, type)`，类型 chip（歌曲 / 专辑 / 歌单）按 `plugin.searchTypes`（宿主默认 song，有 `getAlbumInfo` 时加 album）。结果为 `{items?, albums?, hasMore}`：歌曲进入通用歌曲表（双击经 `playOnline` 播放已加载列表；行按钮：加入歌单 / 队列 / 下一首播放 / “更多”菜单；右键：播放 / 加入歌单 / 详细信息），专辑/歌单显示为封面列表（样式同分组列表；没有图片的封面显示默认的 music / video 图标），两者都有时用 chip 切换。点开专辑/歌单在页内显示详情（返回、封面、标题、作者、数量），歌曲来自 `getAlbumInfo(album, page)`（自动翻页，最多 2000；详情里的 `albums` 子目录再次列出，可逐级返回），并提供“播放全部 / 添加全部到队列 / 添加全部到歌单”，先读完剩余页（显示进度，截断会提示）。搜索框内容匹配 `^(https?://|BV|ml\d|mid:)` 时先调用 `resolveUrl`（歌曲 → 列表，专辑 → 详情），失败再普通搜索。行内“更多”菜单：打开专辑（歌曲带 `albumRef`）、音质（`getQualities`，选择按插件存入 config.json 的 `onlineQuality`，播放时作为 `getMediaSource` 第 2 参数）。直播歌曲显示“[直播]”。结果按（插件、类型、分类|关键词）在应用运行期间缓存，过期响应由代数计数器丢弃。
+- **歌词**：只搜索所选的歌词插件：`searchLyrics({keyword, title: keyword, artist: "", durationMs: 0})` → 候选列表（标题、歌手、专辑、时长）。点击候选调用 `getLyricById(id)` 并在预览窗口显示歌词文本；“应用到当前播放”把它存为当前曲目的手动歌词（与正在播放页“匹配歌词”面板使用同样的缓存文件和 `.manual` 标记）。
+- `video` 插件列在“视频”分类下，调用与 `music` 插件相同。它们的 `getMediaSource` 结果可带 `kind: 'video'` 与 `audioUrl`（见插件规范）；**宿主尚未实现在线视频播放**（在线条目仍只播放音频）。

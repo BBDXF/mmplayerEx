@@ -51,6 +51,14 @@ D/cache/                                                标签缓存、歌词、
 
 设置页“关于”显示版本（CMake `VERSION`，配置时可用 `-DMMPLAYER_VERSION_SUFFIX=-rcN` 或同名环境变量追加后缀）和数据目录；“复制诊断信息”复制简短报告（版本、字体、代理 host:port、主题、数据目录模式、托盘、插件数量）。设置 `MMPLAYER_DEBUG=1` 时启动会以 `[dbg]` 前缀打印同一报告。
 
+## 在线页选项（`config.json`）
+
+| 键 | 含义 |
+|---|---|
+| `onlineCategory` | `"music"`（默认）\| `"video"` \| `"lyrics"`：在线页的分类下拉 |
+| `onlineSource` | 所选插件的 id（跨分类保留；不在当前分类时回退到该分类第一个已启用的插件） |
+| `onlineQuality` | `{pluginId: qualityId}`：行内“更多”菜单选的音质，播放时作为 `getMediaSource` 第 2 参数 |
+
 ## 网络代理(在线插件 / 串流)
 
 插件的 HTTP 由主程序用 libcurl 发起,在线歌曲由 libmpv 播放。代理按以下顺序选择,先命中者生效:

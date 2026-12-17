@@ -51,6 +51,14 @@ Environment: `MMPLAYER_THEME`, `MMPLAYER_CSS` (applied like the fields above), `
 
 Settings -> About shows the version (CMake `VERSION` plus optional `-DMMPLAYER_VERSION_SUFFIX=-rcN` / env of the same name at configure time) and the data directory line; "复制诊断信息" copies a short report (versions, font, proxy host:port, theme, data dir mode, tray, plugin counts). With `MMPLAYER_DEBUG=1` the same report is printed at startup with a `[dbg]` prefix.
 
+## Online page options (`config.json`)
+
+| Key | Meaning |
+|---|---|
+| `onlineCategory` | `"music"` (default) \| `"video"` \| `"lyrics"`: the category dropdown of the Online page |
+| `onlineSource` | id of the selected plugin (kept across categories; falls back to the first enabled plugin of the category) |
+| `onlineQuality` | `{pluginId: qualityId}`: the quality chosen in a row's "more" menu, passed as 2nd argument to `getMediaSource` |
+
 ## Network proxy (online plugins / streams)
 
 Plugin HTTP uses libcurl on the host; streams are played by libmpv. Proxy selection, first match wins:

@@ -8,13 +8,13 @@
 ## 分层
 1. 数据层（无 UI）：`model / library / player / playlistdata / lyrics / config / media / covers`，只写 store、不碰节点。
 2. 派生层：`vm.ts`。
-3. 视图层：`shell / playerbar / songs / groups / playlists / now / settings`（.tsx）。
+3. 视图层：`shell / playerbar / songs / groups / playlists / now / trackinfo / settings`（.tsx）与 `video.ts`（视频画面）。
 
 ## 模块表（app/）
 - `main.ts` 接线入口。
 - `store.ts` 响应式 signal 状态。
 - `model.ts` 共享领域类型。
-- `vm.ts` 视图模型：由 store 与数据模块派生（行、分组、歌词行等）。
+- `vm.ts` 视图模型：由 store 与数据模块派生（行、分组、歌词行等）。库页的媒体类型筛选：视图 `{kind:"all", arg: null|"audio"|"video"}`；`artistFilter` 仅作用于音乐页。
 - `library.ts` 文件夹扫描（增量、分片）、标签缓存、分组。
 - `player.ts` libmpv 播放、队列、播放模式、播放状态持久化。
 - `playlistdata.ts` 用户歌单数据（playlists.json）。
@@ -22,7 +22,7 @@
 - `config.ts` 设置与缓存，JSON 原子写入。
 - `media.ts` 系统媒体会话（MPRIS / SMTC）。
 - `covers.ts` 封面字节获取（内嵌 → 文件夹图片，LRU）。
-- `coverview.ts` 把封面挂到图片节点（行、播放栏、正在播放）。
+- `coverview.ts` 把封面挂到图片节点（行、播放栏、正在播放）。`bind(node, track, max, {node: 占位图标, video})`：真实图片就绪前显示默认的音乐 / 视频图标（`ICON.phMusic / phVideo`，固定灰色着色）。
 - `ctx.ts` drawgui app / window / theme。
 - `style.ts` 唯一样式表，颜色/圆角/间距仅用主题 token。
 - `shortcuts.ts` 全局快捷键。
@@ -30,13 +30,15 @@
 - `shell.tsx` 标题栏 + 侧栏 + 主区 + 播放栏结构。
 - `playerbar.tsx` 底部播放栏。
 - `songs.tsx` 虚拟化歌曲表（全部/分组/歌单/队列）。
-- `groups.tsx` 歌手/专辑/文件夹分组列表。
+- `groups.tsx` 文件夹分组列表（歌手 / 专辑页已移除；`library.artists()` 仅供音乐页的歌手下拉使用）。
 - `playlists.tsx` 侧栏歌单、命名、加入歌单菜单。
-- `now.tsx` 正在播放页（大封面 + 歌词）。
+- `now.tsx` 正在播放页：音频 = 大封面 + 歌词，视频 = 画面区域（`area`，`video.ts` 的画面节点是其普通流式子节点），`S.started()` 为假（无曲目 / 恢复的队列条目尚未播放）时显示提示页；全屏时音频视图自带内边距。
+- `video.ts` 视频画面与全屏：帧按画面节点的实际大小渲染（≤1080p）；全屏不改节点父级，而是隐藏标题栏 / 侧栏 / 页头 / 播放栏（`shell.tsx` 的 `chromeHidden`）；`toggleFs()` 先切到“正在播放”页；视频的快捷键（空格 / Enter / ← / → / Esc）由 action 监听处理，音频全屏只绑定 Esc。
+- `trackinfo.tsx` “详细信息”对话框（行右键菜单 → 详细信息）：标签 / 文件信息；已加载曲目另读 mpv 的编码、码率、采样率、分辨率、帧率。
 - `online.ts` 在线歌曲：`trackFromSong` / `onlineTrack`（按 key 去重的注册表）/ `isOnline` / 持久化 side map 的读写。
 - `plugins.ts` 插件管理数据层（扫描 / 热重载 / 启用 / 配置 / 日志，见 docs/plugins.md）。
 - `pluginsview.tsx` 插件页（“插件”）：列表 + 启用开关、详情、按 userVariables 生成的配置表单、日志、删除（确认）、重新扫描 / 打开文件夹 / 拖入 .js 导入；仅在页面可见时监视目录。
-- `onlinepage.tsx` 在线页（“在线”，含专辑/歌单/详情）：音乐插件下拉框、搜索框（回车 / 按钮）、推荐分类 chip（支持两级）；结果（歌曲 → `store.onlineRows`；专辑/歌单 → 封面列表；详情页用导航栈 + `getAlbumInfo`，`resolveUrl`，音质菜单见 plugins.md）写入，由 `songs.tsx` 的虚拟化表格显示（vm 的 `online` 模式：双击 = `playOnline`，行内按钮 = 加入歌单 / 加入队列 / 下一首播放）；按 (插件, 分类|关键词) 缓存，代数计数丢弃过期响应，滚动到末尾自动翻页（去重，最多 1000 首）；页面隐藏时不做任何事。
+- `onlinepage.tsx` 在线页（“在线”，含专辑/歌单/详情）：分类下拉（音乐 / 视频 / 歌词）、来源下拉（该类型的插件）、搜索框（回车 / 按钮；只查所选来源；歌词分类搜索歌词插件并预览 / 应用）、推荐分类 chip（支持两级）；结果（歌曲 → `store.onlineRows`；专辑/歌单 → 封面列表；详情页用导航栈 + `getAlbumInfo`，`resolveUrl`，音质菜单见 plugins.md）写入，由 `songs.tsx` 的虚拟化表格显示（vm 的 `online` 模式：双击 = `playOnline`，行内按钮 = 加入歌单 / 加入队列 / 下一首播放）；按 (插件, 分类|关键词) 缓存，代数计数丢弃过期响应，滚动到末尾自动翻页（去重，最多 1000 首）；页面隐藏时不做任何事。
 - `settings.tsx` 设置页：库文件夹、外观（明暗切换 + 主题 = 目录/zip（theme.json + user.css）：fluent2 为 drawgui 内置，material3 / ant / shadcn 在 `themes/` 随包提供，另可放用户主题，见 docs/theming.md；存 `cfg.theme`）。
 - `types/` drawgui 类型声明。
 

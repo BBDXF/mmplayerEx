@@ -1,6 +1,6 @@
 # mmplayer
 
-Portable desktop music player: [drawgui](https://github.com/BBDXF/drawgui) UI + QuickJS (JS app logic) + libmpv ([libmmpv](https://github.com/BBDXF/libmmpv)).
+Portable desktop music + video player: [drawgui](https://github.com/BBDXF/drawgui) UI + QuickJS (JS app logic) + libmpv ([libmmpv](https://github.com/BBDXF/libmmpv)).
 Status: **v1.2.0** — see [docs/plan.md](docs/plan.md).
 
 [简体中文](README.zh-CN.md)
@@ -10,15 +10,15 @@ License: MIT (see [License](#license)).
 ## What it is
 `mmplayer` is a C++20 host executable embedding QuickJS with the `dg`/`drawgui` modules (drawgui UI), `mpv` (libmpv, dlopen'ed), `http` (libcurl), `sys` (filesystem helpers) and `plugin` (andyplayer-compatible plugin runner). The player itself (`app/`, TypeScript + JSX) provides:
 
-- Local library: multiple folders, incremental scan, tag/cover/duration cache; all songs / artists / albums / folders groups; playlists; play queue with four play modes; search with pinyin and initials.
-- libmpv playback, lyrics (local LRC, embedded, plugins), cover art (embedded / folder).
+- Local library of **music and video**: multiple folders, incremental scan, tag/cover/duration cache; sidebar 全部 / 音乐 / 视频 filters (the music page adds an artist dropdown), folder groups, playlists; a 类型 column marks audio / video rows (cover slots show a default music / video glyph until a real picture loads); right-click a row for play / add to playlist / 详细信息 (tags, file facts, codec / bitrate / resolution of the loaded track); play queue with four play modes; search with pinyin and initials.
+- libmpv playback of audio and local video (the video frame is rendered at the surface's own size, up to 1080p), lyrics (local LRC, embedded, plugins), cover art (embedded / folder). The Now Playing page shows cover + lyrics for audio, the video surface for video, and an idle hint when nothing is playing. Fullscreen (video, and cover + lyrics for audio) hides the app chrome; Esc leaves it.
 - Light/dark mode and themes: Fluent 2 built in, Material 3 / Ant Design / shadcn bundled in `themes/`, plus your own (a folder or zip with `theme.json` + `user.css`; see [docs/theming.md](docs/theming.md)).
-- Plugins: music and lyrics plugins (andyplayer-compatible format) with a plugin manager page and an online page.
+- Plugins: **music, video and lyrics** plugins (andyplayer-compatible format, typed ids `mm.music.* / mm.video.* / mm.lyrics.*`) with a plugin manager page (including an installer for the official plugin repository) and an online page (category 音乐 / 视频 / 歌词 → source → recommendations; search queries the selected source only; lyrics can be searched, previewed and applied to the playing track). The plugin spec and demos live in the [plugin repository](https://github.com/BBDXF/mmplayer-plugins/tree/mmplayer-ex); online video playback in the host is not implemented yet.
 - System tray (menu only: show window / play-pause / previous / next / quit; no icon-click action) and an optional "close to tray" switch in Settings (`closeToTray` in `config.json`, default off; playback continues while the window is hidden). Linux needs GTK3 and AppIndicator support in the desktop (stock GNOME needs the AppIndicator extension); without a tray the feature is simply absent. Needs drawgui ≥ ABI 0.44.
 - About section at the bottom of Settings: version, component versions (drawgui, libmpv, FFmpeg), licences, open the data/licence folder, copy diagnostics (no music paths or tokens).
 - Data directory chosen by `mmplayer.json` (portable by default), remembered state, drag & drop, global shortcuts.
 
-Platforms: Linux x64, Windows x64 (Windows basics verified on a real machine). "Open folder" falls back to a built-in folder browser when no native dialog is available (`MMPLAYER_FORCE_FALLBACK=1` forces it).
+Platforms: Linux x64, Windows x64 (Windows basics verified on a real machine). "Add folder" uses the native folder dialog; where the platform has no file-dialog backend (e.g. WSL without xdg portal / zenity) it asks for the path in a text box instead (dropping a folder onto the window always works).
 
 ## Build (Linux)
 Needs: cmake ≥ 3.20, ninja/make, g++ (C++20), libcurl dev (`libcurl4-openssl-dev`), python3, system SDL3 ≥ 3.2 at runtime

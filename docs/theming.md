@@ -72,12 +72,13 @@ Write colours as `var(--color-…)` so light/dark switching keeps working.
 |---|---|
 | Window / surfaces | `.app-root` (also `.dark` / `.light` for the current variant: `.dark .page-head {…}`), `.main`, `.page`, `.list-page`, `.online-head` |
 | Sidebar | `.sidebar`, `.nav-head`, `.nav-title`, `.nav-item` (`.active` = selected), `.pl-list`, `.btn-new-playlist` |
-| Page header | `.page-head`, `.page-titles`, `.page-title`, `.page-sub`, `.page-cover` (album / artist / playlist pages), `.search`, `.btn-add-folder` (the Online page source dropdown is `.dg-dropdown.source-dd`, styled like `.search`) |
+| Page header | `.page-head`, `.page-titles`, `.page-title`, `.page-sub`, `.page-cover` (folder / playlist pages), `.search`, `.btn-add-folder` (the Online page dropdowns: category `.dg-dropdown.cat-dd` - solid accent by default - and source `.dg-dropdown.source-dd`, styled like `.search` with an accent border) |
 | Buttons | `.btn`, `.ghost` (`.on` = active), `.accent`, `.accent-btn`, `.chip` (`.on`), status modifier `.danger` (e.g. `.btn.danger`), `.btn-variant` (light/dark) |
 | Song table | `.song-table` (`border: none` removes the table frame), `.header` / `.header .cell`, cells `.tc` (`.sec` = artist/album/time, `.cur` = playing row, `.playing` = playing title), `.cover-row`, `.row-btn` |
 | Groups | `.group-list`, `.group-row` (`.active`), `.group-name`, `.group-sub`, `.row-box` |
 | Player bar | `.playerbar`, `.bar-track`, `.bar-center`, `.bar-transport`, `.bar-progress`, `.bar-volume`, `.bar-sec`, `.cover` + `.cover-click`, `.cover-note`, `.track-title`, `.track-sub`, `.bar-lyric`, `.time`, `.btn-mode` (`.on`), `.btn-prev`, `.btn-play`, `.btn-next`, `.btn-mute`, `.seek`, `.volume` (thin track / thumb via `.dg-slider .track`, `.dg-slider .thumb`: `height`, `width`, colours; `.dg-slider:hover .thumb` shows the thumb) |
-| Now playing | `.now-view`, `.now-side`, `.now-info`, `.now-lyrics`, `.now-cover`, `.now-title`, `.now-artist`, `.cover-note-big` |
+| Now playing | `.now-page`, `.now-view` (audio), `.now-idle` (nothing playing), `.now-video` (video area), `.now-side`, `.now-info`, `.now-lyrics`, `.now-cover`, `.now-title`, `.now-artist`, `.cover-note-big` |
+| Video | `.video-surface`, `.video-bar`, `.video-top`, `.video-title`, `.video-sub`, `.video-ctrl`, `.video-row`, `.video-time`, `.video-seek`, `.video-btn`, `.video-play`, `.video-status` (the fullscreen control bar and the picture surface) |
 | Lyrics | `.lyr-list`, `.lyr-row` (`.cur`, `.past`), `.lyr-text`, `.lyr-tr`, `.lyr-empty` |
 | Settings | `.settings`, `.set-page`, `.set-card`, `.set-head`, `.set-row`, `.set-label`, `.set-title`, `.set-desc`, `.set-div`, `.set-seg`, `.set-kv`, `.set-key`, `.set-val`, `.set-actions`, `.set-note`, `.section-title`, `.folder-list`, `.folder-row`, `.folder-path`, `.scan-status`, `.theme-chips` |
 | Dialogs / menus | `.dialog` (`.name-dialog`, `.confirm-dialog`), `.menu`, `.dlg-title` |

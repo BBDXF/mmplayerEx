@@ -72,12 +72,13 @@ English: [theming.md](theming.md)
 |---|---|
 | 窗口 / 表面 | `.app-root`（同时带 `.dark` / `.light`，如 `.dark .page-head {…}`）、`.main`、`.page`、`.list-page`、`.online-head` |
 | 侧边栏 | `.sidebar`、`.nav-head`、`.nav-title`、`.nav-item`（`.active` = 选中）、`.pl-list`、`.btn-new-playlist` |
-| 页头 | `.page-head`、`.page-titles`、`.page-title`、`.page-sub`、`.page-cover`（专辑 / 歌手 / 歌单页）、`.search`、`.btn-add-folder`（在线页的来源下拉框是 `.dg-dropdown.source-dd`，样式与 `.search` 一致） |
+| 页头 | `.page-head`、`.page-titles`、`.page-title`、`.page-sub`、`.page-cover`（文件夹 / 歌单页）、`.search`、`.btn-add-folder`（在线页的下拉框：分类 `.dg-dropdown.cat-dd`——默认主色实心——和来源 `.dg-dropdown.source-dd`，样式与 `.search` 一致并带主色边框） |
 | 按钮 | `.btn`、`.ghost`（`.on` = 激活）、`.accent`、`.accent-btn`、`.chip`（`.on`）、状态修饰 `.danger`（如 `.btn.danger`）、`.btn-variant`（深浅色） |
 | 歌曲表格 | `.song-table`（`border: none` 可去掉表格外框）、`.header` / `.header .cell`、单元格 `.tc`（`.sec` = 歌手/专辑/时长，`.cur` = 正在播放的行，`.playing` = 正在播放的标题）、`.cover-row`、`.row-btn` |
 | 分组 | `.group-list`、`.group-row`（`.active`）、`.group-name`、`.group-sub`、`.row-box` |
 | 播放栏 | `.playerbar`、`.bar-track`、`.bar-center`、`.bar-transport`、`.bar-progress`、`.bar-volume`、`.bar-sec`、`.cover` + `.cover-click`、`.cover-note`、`.track-title`、`.track-sub`、`.bar-lyric`、`.time`、`.btn-mode`（`.on`）、`.btn-prev`、`.btn-play`、`.btn-next`、`.btn-mute`、`.seek`、`.volume`（细轨道 / 滑块可用 `.dg-slider .track`、`.dg-slider .thumb` 设置高度、宽度和颜色；`.dg-slider:hover .thumb` 控制悬停时显示滑块） |
-| 正在播放 | `.now-view`、`.now-side`、`.now-info`、`.now-lyrics`、`.now-cover`、`.now-title`、`.now-artist`、`.cover-note-big` |
+| 正在播放 | `.now-page`、`.now-view`（音频）、`.now-idle`（无播放）、`.now-video`（视频区域）、`.now-side`、`.now-info`、`.now-lyrics`、`.now-cover`、`.now-title`、`.now-artist`、`.cover-note-big` |
+| 视频 | `.video-surface`、`.video-bar`、`.video-top`、`.video-title`、`.video-sub`、`.video-ctrl`、`.video-row`、`.video-time`、`.video-seek`、`.video-btn`、`.video-play`、`.video-status`（画面区域与全屏控制栏） |
 | 歌词 | `.lyr-list`、`.lyr-row`（`.cur`、`.past`）、`.lyr-text`、`.lyr-tr`、`.lyr-empty` |
 | 设置页 | `.settings`、`.set-page`、`.set-card`、`.set-head`、`.set-row`、`.set-label`、`.set-title`、`.set-desc`、`.set-div`、`.set-seg`、`.set-kv`、`.set-key`、`.set-val`、`.set-actions`、`.set-note`、`.section-title`、`.folder-list`、`.folder-row`、`.folder-path`、`.scan-status`、`.theme-chips` |
 | 对话框 / 菜单 | `.dialog`（`.name-dialog`、`.confirm-dialog`）、`.menu`、`.dlg-title` |
