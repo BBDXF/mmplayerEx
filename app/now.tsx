@@ -72,6 +72,7 @@ export function create(parent: ui.Node) {
       </box>
       {/* audio view: cover + info (left) and lyrics (right) */}
       <box class="now-view" ref={(b) => { audio = b; }} direction="row" align="center" justify="center" width="100%" grow={1} shrink={1} min_height={0} gap={() => (showLyrics() ? 56 : 0)}
+        padding_l={() => (fullscreen() ? 96 : 0)} padding_r={() => (fullscreen() ? 96 : 0)} padding_t={() => (fullscreen() ? 48 : 0)} padding_b={() => (fullscreen() ? 48 : 0)}
         visible={() => !idle() && !isVideoPathNow()}>
         <box class="now-side" direction="column" align="start" justify="center" width={SIZE} shrink={0} gap={20}>
           <box class="cover now-cover" width={SIZE} height={SIZE} shrink={0} overflow="clip">
