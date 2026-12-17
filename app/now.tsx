@@ -14,7 +14,7 @@ import * as CV from "./coverview.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
-import { isVideoPath } from "./video.js";
+import { isVideoPath, fullscreen } from "./video.js";
 import * as LM from "./lyricmatch.js";
 import { ICON } from "./ctx.js";
 
@@ -85,7 +85,7 @@ export function create(parent: ui.Node) {
           </box>
         </box>
         <box class="now-lyrics" direction="column" grow={1} shrink={1} min_width={0} height="100%" visible={showLyrics}>
-          <box direction="row" justify="end" width="100%" height={36} shrink={0} visible={() => !!VM.track()}>
+          <box direction="row" justify="end" width="100%" height={36} shrink={0} visible={() => !!VM.track() && !fullscreen()}>
             <button class="ghost" height={32} padding_l={10} padding_r={10} text="匹配歌词" tooltip="手动搜索并选择歌词 / Match lyrics manually" icon={ICON.lyrics || undefined} onActivate={() => match.open()} />
           </box>
           <text class="lyr-empty" width="100%" grow={1} text_align="center" text="暂无歌词" visible={() => !VM.lyr()} />

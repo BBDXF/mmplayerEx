@@ -17,7 +17,7 @@
 import * as ui from "drawgui";
 import { dg } from "drawgui";
 import * as mpv from "mpv";
-import { signal, effect } from "drawgui/reactive";
+import { signal, effect, untrack } from "drawgui/reactive";
 import { app, window, ICON, K } from "./ctx.js";
 import { DEBUG, ext, fmt, VIDEO } from "./util.js";
 import * as P from "./player.js";
@@ -282,6 +282,17 @@ export function create(host: VideoHost): VideoUi {
     dg.dg_app_remove_shortcut(app, "Enter");
     dg.dg_app_remove_shortcut(app, "Escape");
   }
+
+  // audio tracks can go fullscreen too (cover + lyrics fill the window, no controls): the video
+  // chords are not bound then, so Esc is bound just for the duration of the fullscreen
+  effect(() => {
+    const fs = fsSig();
+    untrack(() => {
+      if (visible()) return; // the video surface owns the chords while shown
+      if (fs) addChord("Escape", A_HIDE);
+      else dg.dg_app_remove_shortcut(app, "Escape");
+    });
+  });
 
   // --- frame loop -----------------------------------------------------------------------
   function clearFrame() { image.setImageRGBA(BLANK, 2, 2, 8, FMT_RGBA8888); }

@@ -52,7 +52,7 @@ export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
         </box>
       </box>
       <box class="bar-sec bar-volume" direction="row" align="center" justify="end" grow={1} shrink={1} basis={0} min_width={0} gap={8}>
-        <button class="ghost btn-fs-bar" width={36} height={36} visible={isVideo} icon={() => ico(video.fullscreen() ? "full-screen-minimize" : "full-screen-maximize")}
+        <button class="ghost btn-fs-bar" width={36} height={36} visible={() => !!track() && S.started()} icon={() => ico(video.fullscreen() ? "full-screen-minimize" : "full-screen-maximize")}
           tooltip={() => (video.fullscreen() ? "退出全屏（Esc）" : "全屏")} ref={(b) => { n.fsBar = b; }} onActivate={() => video.toggleFullscreen()} />
         <button class="ghost btn-mute" width={36} height={36} icon={() => ico(S.muted() || S.volume() === 0 ? "mute" : "volume")} ref={(b) => { n.mute = b; }} onActivate={() => P.toggleMute()} />
         <slider class="volume" width={100} height={22} min={0} max={1} step={0.01} value={() => (S.muted() ? 0 : S.volume() / 100)} ref={(s) => { n.vol = s; }} onChange={(e) => P.setVolume(e.value)} />
