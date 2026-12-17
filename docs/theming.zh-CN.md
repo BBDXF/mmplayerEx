@@ -71,7 +71,7 @@ English: [theming.md](theming.md)
 | 区域 | 类名 |
 |---|---|
 | 窗口 / 表面 | `.app-root`（同时带 `.dark` / `.light`，如 `.dark .page-head {…}`）、`.main`、`.page`、`.list-page`、`.online-head` |
-| 侧边栏 | `.sidebar`、`.nav-head`、`.nav-title`、`.nav-sep`（分割线）、`.nav-group`（含 `.nav-group-play` / `.nav-group-online`，带底色的分组框）、`.nav-item`（`.active` = 选中）、`.pl-list`、`.btn-new-playlist` |
+| 侧边栏 | `.sidebar`、`.nav-head`、`.nav-title`、`.nav-sep`（分割线）、`.nav-group`（透明的分组容器）、`.nav-item`（`.active` = 选中）、`.pl-list`、`.btn-new-playlist` |
 | 页头 | `.page-head`、`.page-titles`、`.page-title`、`.page-sub`、`.page-cover`（文件夹 / 歌单页）、`.search`、`.btn-add-folder`（在线页的下拉框：分类 `.dg-dropdown.cat-dd`——默认主色实心——和来源 `.dg-dropdown.source-dd`，样式与 `.search` 一致并带主色边框） |
 | 按钮 | `.btn`、`.ghost`（`.on` = 激活）、`.accent`、`.accent-btn`、`.chip`（`.on`）、状态修饰 `.danger`（如 `.btn.danger`）、`.btn-variant`（深浅色） |
 | 歌曲表格 | `.song-table`（`border: none` 可去掉表格外框）、`.header` / `.header .cell`、单元格 `.tc`（`.sec` = 歌手/专辑/时长，`.cur` = 正在播放的行，`.playing` = 正在播放的标题）、`.cover-row`、`.row-btn` |

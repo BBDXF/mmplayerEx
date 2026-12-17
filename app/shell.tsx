@@ -56,11 +56,11 @@ export function build() {
           {nav("all")}{nav("audio")}{nav("video")}{nav("folders")}
           <box class="nav-sep" width="100%" height={1} shrink={0} margin_t={8} margin_b={8} />
           <text class="nav-title" width="100%" padding_l={14} text="播放" />
-          <box class="nav-group nav-group-play" direction="column" width="100%" shrink={0} padding_l={6} padding_r={6} padding_t={6} padding_b={6} gap={2}>
+          <box class="nav-group nav-group-play" direction="column" width="100%" shrink={0} padding_l={0} padding_r={0} padding_t={0} padding_b={0} gap={2}>
             {nav("now")}{nav("queue")}
           </box>
           <text class="nav-title" width="100%" padding_l={14} margin_t={8} text="在线" />
-          <box class="nav-group nav-group-online" direction="column" width="100%" shrink={0} padding_l={6} padding_r={6} padding_t={6} padding_b={6} gap={2}>
+          <box class="nav-group nav-group-online" direction="column" width="100%" shrink={0} padding_l={0} padding_r={0} padding_t={0} padding_b={0} gap={2}>
             {nav("online")}
           </box>
           <box class="nav-sep" width="100%" height={1} shrink={0} margin_t={8} />
@@ -68,7 +68,7 @@ export function build() {
             <text class="nav-title" grow={1} padding_l={14} text="歌单" />
             <button class="ghost btn-new-playlist" width={26} height={28} icon={ICON.add || undefined} tooltip="新建歌单" ref={(b) => { n.plAdd = b; }} />
           </box>
-          <list class="pl-list" width="100%" grow={1} shrink={1} min_height={0} ref={(l) => { n.plList = l; }} />
+          <list class="pl-list" width="100%" grow={1} shrink={1} min_height={96} ref={(l) => { n.plList = l; }} />
           <box class="nav-sep" width="100%" height={1} shrink={0} margin_t={4} margin_b={4} />
           {nav("plugins")}{nav("settings")}
         </box>

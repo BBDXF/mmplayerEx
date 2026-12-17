@@ -23,11 +23,7 @@
 .nav-item.active .icon { icon-color: var(--color-primary); }
 .pl-list { background-color: transparent; border-width: 0; }
 .nav-sep { background-color: var(--color-border); border-width: 0; }
-.nav-group { border-width: 0; border-radius: 10px; }
-.nav-group-play { background-color: var(--color-primary-subtle); }
-.nav-group-online { background-color: var(--color-surface); border-color: var(--color-border); border-width: 1px; }
-.nav-group .nav-item:hover { background-color: var(--color-hover); }
-.nav-group .nav-item.active { background-color: var(--color-surface-raised); }
+.nav-group { background-color: transparent; border-width: 0; }
 
 /* ---- group lists (artists / albums / folders) ---- */
 .group-list { background-color: var(--color-surface); border-color: var(--color-border); border-width: 0 1px 0 0; }
