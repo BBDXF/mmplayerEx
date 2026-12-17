@@ -34,6 +34,7 @@
 - `playlists.tsx` 侧栏歌单、命名、加入歌单菜单。
 - `now.tsx` 正在播放页：音频 = 大封面 + 歌词，视频 = 画面区域（`area`，`video.ts` 的画面节点是其普通流式子节点），`S.started()` 为假（无曲目 / 恢复的队列条目尚未播放）时显示提示页；全屏时音频视图自带内边距。
 - `video.ts` 视频画面与全屏：帧按画面节点的实际大小渲染（≤1080p）；全屏不改节点父级，而是隐藏标题栏 / 侧栏 / 页头 / 播放栏（`shell.tsx` 的 `chromeHidden`）；`toggleFs()` 先切到“正在播放”页；视频的快捷键（空格 / Enter / ← / → / Esc）由 action 监听处理，音频全屏只绑定 Esc。
+- `queuepop.tsx` 播放栏的队列弹窗（`n.openQueue(anchor)`）：可滚动列表，高亮当前项，点击 `P.jumpTo`。
 - `trackinfo.tsx` “详细信息”对话框（行右键菜单 → 详细信息）：标签 / 文件信息；已加载曲目另读 mpv 的编码、码率、采样率、分辨率、帧率。
 - `online.ts` 在线歌曲：`trackFromSong` / `onlineTrack`（按 key 去重的注册表）/ `isOnline` / 持久化 side map 的读写。
 - `plugins.ts` 插件管理数据层（扫描 / 热重载 / 启用 / 配置 / 日志，见 docs/plugins.md）。
