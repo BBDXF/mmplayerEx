@@ -4,6 +4,7 @@ import * as ui from "drawgui";
 import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
 import * as sys from "sys";
+import * as http from "http";
 import { computed, effect, signal, untrack } from "drawgui/reactive";
 import * as PM from "./plugins.js";
 import * as S from "./store.js";
@@ -14,6 +15,18 @@ const SLOTS = 8, LOG_MAX = 200, ROW = 56, LOG_ROW = 20;
 const two = (n: number) => (n < 10 ? "0" : "") + n;
 const clock = (t: number) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
 const TYPE: Record<string, string> = { music: "音乐", video: "视频", lyrics: "歌词" };
+
+// official plugin repository (mmplayer-ex branch): plugins/<type>-<name>.js -> id mm.<type>.<name> (lrclib.js -> mm.lyrics.lrclib)
+const REPO_API = "https://api.github.com/repos/BBDXF/mmplayer-plugins/contents/plugins?ref=mmplayer-ex";
+interface RepoItem { name: string; url: string; type: string; id: string }
+const repoItem = (f: any): RepoItem | null => {
+  const name = String(f?.name ?? ""), url = String(f?.download_url ?? "");
+  const m = /^(music|video|lyrics)-(.+)\.js$/.exec(name);
+  if (!m && name !== "lrclib.js") return null;
+  if (!/^https:\/\//.test(url)) return null;
+  const type = m ? m[1] : "lyrics", id = "mm." + type + "." + (m ? m[2] : "lrclib");
+  return { name, url, type, id };
+};
 
 const STATUS = (p: PluginInfo) => (p.status === "error" ? "err" : p.enabled ? "ok" : "off");
 const STATUS_TEXT = { err: "出错", ok: "正常", off: "已停用" };
@@ -42,6 +55,34 @@ export function create(parent: ui.Node, { confirm, onNote }: { confirm: (t: stri
   const instMsg = signal("");
   const instErr = signal(false);
   let urlField!: ui.TextField;
+  // official repository browser
+  const repo = signal<RepoItem[]>([]);
+  const repoMsg = signal("");
+  let repoDlg!: ui.Popup, repoList!: ui.List;
+  const repoRows = new Map<number, { name: ui.Text; sub: ui.Text }>();
+  async function openRepo() {
+    repoDlg.call("open");
+    repoMsg.set("正在读取官方插件列表…");
+    try {
+      const r = await http.request({ url: REPO_API, as: "text", timeout: 20000, followRedirects: true, headers: { "User-Agent": "mmplayer", Accept: "application/vnd.github+json" } });
+      if (r.status !== 200) throw new Error("HTTP " + r.status);
+      const arr = JSON.parse(typeof r.body === "string" ? r.body : "[]");
+      const items = (Array.isArray(arr) ? arr : []).map(repoItem).filter((x): x is RepoItem => !!x);
+      const ord: Record<string, number> = { music: 0, video: 1, lyrics: 2 };
+      items.sort((a, b) => ord[a.type] - ord[b.type] || (a.name < b.name ? -1 : 1));
+      repo.set(items);
+      repoMsg.set(items.length ? "点击一项安装（已安装的会被覆盖更新）。" : "仓库里没有可用插件。");
+    } catch (e) { repo.set([]); repoMsg.set("读取失败：" + String((e as Error)?.message ?? e)); }
+  }
+  async function installRepo(i: number) {
+    const it = repo.peek()[i];
+    if (!it || busy.peek()) return;
+    busy.set(true);
+    repoMsg.set("正在安装 " + it.name + "…");
+    const r = await PM.importFromUrl(it.url);
+    busy.set(false);
+    repoMsg.set(r.ok ? "已安装 " + (r.id ?? it.id) : "安装失败：" + r.error);
+  }
   let root!: ui.Box, list!: ui.List, logList!: ui.List;
   const slots: { box: ui.Box; label: ui.Text; hint: ui.Text; field: ui.TextField; area: ui.TextArea }[] = [];
   const sl = (i: number) => (slots[i] ??= {} as any);
@@ -117,9 +158,34 @@ export function create(parent: ui.Node, { confirm, onNote }: { confirm: (t: stri
         <text class="scan-status" grow={1} shrink={1} min_width={0} padding_l={8} text={() => PM.pluginsDir()} />
       </box>
       <text class="scan-status" width="100%" shrink={0} visible={() => note() !== ""} text={note} />
+      <popup class="dialog" modal ref={(p) => { repoDlg = p; }} direction="column" width={520} max_width="92%" padding_l={20} padding_r={20} padding_t={16} padding_b={16} gap={10}>
+        <text class="dlg-title" width="100%" text="官方插件仓库" />
+        <list class="folder-list" width="100%" height={340} shrink={1} min_height={120} rowHeight={48} ref={(l) => { repoList = l; }}
+          provider={{
+            count: () => repo().length,
+            key: (i: number) => i + 1,
+            bind: (i: number, r: ui.Node) => {
+              let st = repoRows.get(r.handle);
+              if (!st) {
+                const box = ui.box(r, { class: "row-box", direction: "column", justify: "center", width: "100%", height: 48, padding_l: 12, padding_r: 12, gap: 2 });
+                repoRows.set(r.handle, (st = { name: ui.text(box, { class: "group-name", width: "100%", text_overflow: "ellipsis" }), sub: ui.text(box, { class: "group-sub", width: "100%" }) }));
+              }
+              r.set("class", "group-row");
+              const it = repo.peek()[i];
+              st.name.set("text", it ? it.name : "");
+              st.sub.set("text", it ? TYPE[it.type] + " · " + it.id + (S.plugins.peek().some((p) => p.id === it.id) ? " · 已安装" : "") : "");
+            },
+          }}
+          onSelect={(e) => void installRepo(e.index)} />
+        <text class="set-note" width="100%" height={24} shrink={0} text_overflow="ellipsis" text={repoMsg} />
+        <box direction="row" justify="end" width="100%" height={36} shrink={0}>
+          <button class="btn" width={88} height={32} text="关闭" onActivate={() => repoDlg.call("close")} />
+        </box>
+      </popup>
       <box direction="column" width="100%" shrink={0} gap={6}>
         <box direction="row" align="center" width="100%" height={28} gap={8} shrink={0}>
           <text class="section-title" grow={1} shrink={1} min_width={0} text="安装插件" />
+          <button class="btn" width={136} height={28} shrink={0} text="官方插件仓库" tooltip="BBDXF/mmplayer-plugins（mmplayer-ex 分支）：音乐 / 视频 / 歌词" onActivate={() => void openRepo()} />
         </box>
         <box direction="row" align="center" width="100%" height={36} gap={8} shrink={0}>
           <text_field class="search" grow={1} shrink={1} min_width={160} height={34} placeholder="粘贴插件 URL 或 JS 源码" ref={(f) => { urlField = f; }} onSubmit={() => void install(ui.getText(urlField), true)} />
@@ -238,6 +304,7 @@ export function create(parent: ui.Node, { confirm, onNote }: { confirm: (t: stri
 
   // visibility: watch the folder only while shown
   effect(() => { const on = shown(); untrack(() => { PM.setWatching(on); if (!on) note.set(""); }); });
+  effect(() => { repo(); S.plugins(); untrack(() => repoList?.call("refresh")); });
   // list / highlight follow data + selection
   effect(() => { S.plugins(); sel(); untrack(() => list.call("refresh")); });
   // config form: refilled when the selected plugin (or its variable set) changes

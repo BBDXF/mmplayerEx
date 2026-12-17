@@ -100,6 +100,14 @@ the plugin's last 200 log lines (clear button) and delete (confirm dialog). Tool
 visible imports it (`importFile`). The folder watch (`setWatching`) runs only while the page is visible.
 Known gap: drawgui's text_field has no password masking, so `secret` variables are shown as plain text.
 
+## Official plugin repository
+
+The Plugins page has a button **官方插件仓库** that lists `https://github.com/BBDXF/mmplayer-plugins` (branch `mmplayer-ex`,
+folder `plugins/`) through the GitHub contents API and installs a clicked file like a URL install. Ids follow the typed namespace
+`mm.music.<name>` / `mm.video.<name>` / `mm.lyrics.<name>` (`music-x.js`, `video-x.js`, `lyrics-x.js`; `lrclib.js` = `mm.lyrics.lrclib`).
+Older ids (`builtin.*`, `dev.*`, `mm.<name>`) are migrated to that namespace on start (`app/pluginmigrate.ts`). The plugin list is
+ordered music, video, lyrics. Not supported yet: the `login` (webview cookie login) and `getUserInfo` manifest entries.
+
 ## Install from a URL or pasted source
 
 The Plugins page has an **安装插件** section: paste a plugin **URL** (a `github.com/<owner>/<repo>/blob/<ref>/<path>` link is

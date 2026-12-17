@@ -10,20 +10,32 @@ import { dbg } from "./util.js";
 
 /** old id -> new id */
 const OLD2NEW: Record<string, string> = {
-  "builtin.bilibili": "mm.bilibili",
-  "builtin.netease": "mm.netease",
-  "builtin.radio.cn": "mm.radio-cn",
+  // the mmplayer-plugins "mm.<type>.<name>" namespace: music plugins live under mm.music.*, lyrics under mm.lyrics.*, video under mm.video.*
+  "builtin.bilibili": "mm.music.bilibili",
+  "builtin.netease": "mm.music.netease",
+  "builtin.radio.cn": "mm.music.radio-cn",
   "builtin.lyrics.netease": "mm.lyrics.netease",
   "builtin.lyrics.qq": "mm.lyrics.qq",
   "builtin.lyrics.kuwo": "mm.lyrics.kuwo",
-  "dev.kugou": "mm.kugou",
-  "dev.qqmusic": "mm.qqmusic",
-  "dev.kuwo": "mm.kuwo",
-  "dev.radio": "mm.radio-browser",
+  "dev.kugou": "mm.music.kugou",
+  "dev.qqmusic": "mm.music.qqmusic",
+  "dev.kuwo": "mm.music.kuwo",
+  "dev.radio": "mm.music.radio-browser",
   "dev.lrclib": "mm.lyrics.lrclib",
-  "dev.invidious": "mm.invidious",
-  "dev.audius": "mm.audius",
-  "dev.navidrome": "mm.navidrome",
+  "dev.invidious": "mm.music.invidious",
+  "dev.audius": "mm.music.audius",
+  "dev.navidrome": "mm.music.navidrome",
+  // ids of the previous rename round (mm.<name>) -> the typed namespace
+  "mm.bilibili": "mm.music.bilibili",
+  "mm.netease": "mm.music.netease",
+  "mm.radio-cn": "mm.music.radio-cn",
+  "mm.kugou": "mm.music.kugou",
+  "mm.qqmusic": "mm.music.qqmusic",
+  "mm.kuwo": "mm.music.kuwo",
+  "mm.radio-browser": "mm.music.radio-browser",
+  "mm.invidious": "mm.music.invidious",
+  "mm.audius": "mm.music.audius",
+  "mm.navidrome": "mm.music.navidrome",
 };
 
 const ONLINE = "online:";
