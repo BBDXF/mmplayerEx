@@ -16,15 +16,15 @@ const two = (n: number) => (n < 10 ? "0" : "") + n;
 const clock = (t: number) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
 const TYPE: Record<string, string> = { music: "音乐", video: "视频", lyrics: "歌词" };
 
-// official plugin repository (mmplayer-ex branch): plugins/<type>-<name>.js -> id mm.<type>.<name> (lrclib.js -> mm.lyrics.lrclib)
+// official plugin repository (mmplayer-ex branch): plugins/<type>-<name>.js -> id mm.<type>.<name>
 const REPO_API = "https://api.github.com/repos/BBDXF/mmplayer-plugins/contents/plugins?ref=mmplayer-ex";
 interface RepoItem { name: string; url: string; type: string; id: string }
 const repoItem = (f: any): RepoItem | null => {
   const name = String(f?.name ?? ""), url = String(f?.download_url ?? "");
   const m = /^(music|video|lyrics)-(.+)\.js$/.exec(name);
-  if (!m && name !== "lrclib.js") return null;
+  if (!m) return null;
   if (!/^https:\/\//.test(url)) return null;
-  const type = m ? m[1] : "lyrics", id = "mm." + type + "." + (m ? m[2] : "lrclib");
+  const type = m[1], id = "mm." + type + "." + m[2];
   return { name, url, type, id };
 };
 

@@ -104,7 +104,7 @@ Known gap: drawgui's text_field has no password masking, so `secret` variables a
 
 The Plugins page has a button **官方插件仓库** that lists `https://github.com/BBDXF/mmplayer-plugins` (branch `mmplayer-ex`,
 folder `plugins/`) through the GitHub contents API and installs a clicked file like a URL install. Ids follow the typed namespace
-`mm.music.<name>` / `mm.video.<name>` / `mm.lyrics.<name>` (`music-x.js`, `video-x.js`, `lyrics-x.js`; `lrclib.js` = `mm.lyrics.lrclib`).
+`mm.music.<name>` / `mm.video.<name>` / `mm.lyrics.<name>` (`music-x.js`, `video-x.js`, `lyrics-x.js`).
 Older ids (`builtin.*`, `dev.*`, `mm.<name>`) are migrated to that namespace on start (`app/pluginmigrate.ts`). The plugin list is
 ordered music, video, lyrics. Not supported yet: the `login` (webview cookie login) and `getUserInfo` manifest entries.
 
