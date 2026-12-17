@@ -229,6 +229,16 @@ export function create(host: VideoHost): VideoUi {
     onActivate: () => openQ(qBtn),
   }));
   const openQ = Q.create(() => row);
+  const lBtn = ui.button(row, fx<ui.ButtonProps>({
+    class: "ghost video-btn",
+    width: 36,
+    height: 36,
+    icon: ico("lines"),
+    tooltip: "线路（切换后在当前位置重新加载）",
+    visible: () => P.canLines(VM.track()),
+    onActivate: () => openL(lBtn),
+  }));
+  const openL = Q.createLines(() => row);
   ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
     width: 36,

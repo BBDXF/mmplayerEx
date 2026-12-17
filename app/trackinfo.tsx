@@ -37,6 +37,7 @@ function rowsOf(t: Track): [string, string][] {
     const m = P.sourceMeta(t);
     if (m) {
       if (m.quality) r.push(["当前画质 / 音质", m.quality]);
+      if (m.line) r.push(["当前线路", m.line]);
       if (m.kind) r.push(["媒体类型", m.kind === "video" ? "视频" : m.kind === "audio" ? "音频" : m.kind]);
       if (m.mime) r.push(["MIME", m.mime]);
       if (m.host) r.push(["流服务器", m.host + (m.audioHost ? "（画面 + 独立音轨）" : "") + (m.backups > 0 ? `，备用 ${m.backups}` : "")]);

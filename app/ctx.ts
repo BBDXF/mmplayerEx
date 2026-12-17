@@ -63,6 +63,12 @@ for (const n of ["options", "slide-settings", "top-speed", "settings"]) {
   const id = dg.dg_app_load_icon(app, n, "regular", 0);
   if (id > 0) { ICON.quality = id; console.log("quality icon: " + n); break; }
 }
+// line (线路) picker glyph
+ICON.lines = 0;
+for (const n of ["branch-fork", "arrow-routing", "globe", "link", "list"]) {
+  const id = dg.dg_app_load_icon(app, n, "regular", 0);
+  if (id > 0) { ICON.lines = id; console.log("lines icon: " + n); break; }
+}
 dg.dg_app_set_image_cache_limit(app, 96n * 1024n * 1024n);
 
 export const window = ui.createWindow(app, {

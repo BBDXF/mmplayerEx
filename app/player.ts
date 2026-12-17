@@ -99,7 +99,9 @@ function onMpv(e: any) {
   } else if (e.event === "end-file" && e.reason === "error") {
     if (tryBackup()) return;
     const t = current();
-    pl.error = "无法播放 " + (t ? t.title : "") + "：" + (e.error ?? "error") + (lastMpvError ? " (" + lastMpvError + ")" : "");
+    const why = (e.error ?? "error") + (lastMpvError ? " (" + lastMpvError + ")" : "");
+    if (t && isOnline(t) && nextLine(t, why)) return; // the plugin has other lines for this item: try the next one
+    pl.error = "无法播放 " + (t ? t.title : "") + "：" + why;
     pl.errors++;
     pl.loaded = false;
     skipAfterError();
@@ -146,7 +148,7 @@ let playGen = 0; // bumps on every play request: a late resolve of an older requ
 let resolving = false;
 let srcState: { gen: number; urls: string[]; i: number; opts: string[]; hs: string[]; startAt: number; meta: SourceMeta } | null = null;
 /** facts the plugin reported for the resolved stream (details dialog) */
-export interface SourceMeta { key: string; kind?: string; quality?: string; mime?: string; host?: string; audioHost?: boolean; backups: number }
+export interface SourceMeta { key: string; line?: string; kind?: string; quality?: string; mime?: string; host?: string; audioHost?: boolean; backups: number }
 const hostOf = (u: unknown) => (typeof u === "string" ? u.replace(/^[a-z]+:\/\/([^\/?#]+).*$/i, "$1") : undefined);
 /** stream facts of the online item that is currently resolved (null for anything else) */
 export const sourceMeta = (t: Track): SourceMeta | null => (srcState && srcState.meta.key === t.path ? srcState.meta : null);
@@ -188,12 +190,15 @@ function startOnline(t: Track, startAt: number, gen: number) {
   const info = S.plugins.peek().find((p) => p.id === o.plugin);
   if (!info || (info.type !== "music" && info.type !== "video") || info.status !== "ok" || !info.enabled) return failPlay(t, `插件 ${o.plugin} 不可用`);
   resolving = true;
-  plugins.call<any>(o.plugin, "getMediaSource", o.song, ((cfg.onlineQuality as Record<string, string> | undefined) ?? {})[o.plugin] ?? null).then((r) => {
+  const lid = lineSel.get(t.path);
+  plugins.call<any>(o.plugin, "getMediaSource", o.song, ((cfg.onlineQuality as Record<string, string> | undefined) ?? {})[o.plugin] ?? null, lid ?? null).then((r) => {
     if (gen !== playGen) return; // user moved on
     resolving = false;
+    if (r?.line && typeof r.line === "object" && r.line.id != null) lineTried(gen).add(String(r.line.id));
+    else if (lid) lineTried(gen).add(lid);
     dbg("getMediaSource ok: " + (okUrl(r?.url) ? "url" : "no url") + ", backups=" + (Array.isArray(r?.backupUrls) ? r.backupUrls.length : 0));
     const urls = [r?.url, ...(Array.isArray(r?.backupUrls) ? r.backupUrls.slice(0, 8) : [])].filter(okUrl);
-    if (!okUrl(r?.url) || !urls.length) return batch(() => failPlay(t, "插件没有返回有效的 http(s) 地址"));
+    if (!okUrl(r?.url) || !urls.length) return batch(() => { if (!nextLine(t, "插件没有返回有效的 http(s) 地址")) failPlay(t, "插件没有返回有效的 http(s) 地址"); });
     const opts: string[] = [];
     const hs: string[] = [];
     const h = r.headers && typeof r.headers === "object" ? r.headers : {};
@@ -209,7 +214,7 @@ function startOnline(t: Track, startAt: number, gen: number) {
     batch(() => {
       lastMpvError = "";
       const q = r.quality && typeof r.quality === "object" ? r.quality : null;
-      srcState = { gen, urls, i: 0, opts, hs, startAt: o.song?.live === true ? 0 : startAt, meta: { key: t.path, kind: typeof r.kind === "string" ? r.kind : undefined, quality: q ? String(q.label ?? q.id ?? "") || undefined : undefined, mime: typeof r.mime === "string" ? r.mime : undefined, host: hostOf(r.url), audioHost: okUrl(r.audioUrl), backups: urls.length - 1 } };
+      srcState = { gen, urls, i: 0, opts, hs, startAt: o.song?.live === true ? 0 : startAt, meta: { key: t.path, line: r.line && typeof r.line === "object" ? String(r.line.label ?? r.line.id ?? "") || undefined : undefined, kind: typeof r.kind === "string" ? r.kind : undefined, quality: q ? String(q.label ?? q.id ?? "") || undefined : undefined, mime: typeof r.mime === "string" ? r.mime : undefined, host: hostOf(r.url), audioHost: okUrl(r.audioUrl), backups: urls.length - 1 } };
       try {
         loadUrl(urls[0], opts, srcState.startAt, hs);
         mpv.setProperty("pause", false);
@@ -222,8 +227,48 @@ function startOnline(t: Track, startAt: number, gen: number) {
     if (gen !== playGen) return;
     resolving = false;
     dbg("getMediaSource failed: " + String((err as Error)?.message ?? err));
-    batch(() => { failPlay(t, String((err as Error)?.message ?? err)); touchTrack(); });
+    const msg = String((err as Error)?.message ?? err);
+    batch(() => { if (!nextLine(t, msg)) failPlay(t, msg); touchTrack(); });
   });
+}
+
+// --- lines (线路): other ways to get the SAME item from the same plugin (getLines / getMediaSource's 3rd argument) ---
+const lineSel = new Map<string, string>(); // item key -> chosen line id (memory only)
+let lineTriedState: { gen: number; ids: Set<string> } = { gen: -1, ids: new Set() };
+const lineTried = (gen: number) => (lineTriedState.gen === gen ? lineTriedState.ids : (lineTriedState = { gen, ids: new Set() }).ids);
+/** the item belongs to a plugin that implements getLines */
+export const canLines = (t: Track | null | undefined): boolean =>
+  !!t && !!t.online && !!S.plugins().find((p) => p.id === t.online!.plugin)?.capabilities.includes("getLines");
+export async function listLines(t: Track): Promise<{ id: string; label: string }[]> {
+  const ls: any = await plugins.call(t.online!.plugin, "getLines", t.online!.song);
+  return (Array.isArray(ls) ? ls : []).filter((l: any) => l && l.id != null).map((l: any) => ({ id: String(l.id), label: String(l.label ?? l.id) }));
+}
+export const lineOf = (t: Track): string | null => lineSel.get(t.path) ?? null;
+/** pick a line; the playing item reloads at the current position */
+export function setLine(t: Track, id: string) {
+  lineSel.set(t.path, id);
+  if (current() === t && S.started.peek()) {
+    const g = ++playGen;
+    srcState = null;
+    try { mpv.command(["stop"]); } catch (e) {}
+    pl.loaded = false;
+    startOnline(t, pl.pos, g);
+  }
+}
+/** the current line failed: ask the plugin for its lines and start the next untried one; false = this plugin has no lines (caller fails the item) */
+function nextLine(t: Track, why: string): boolean {
+  if (!canLines(t)) return false;
+  const g = playGen, tried = lineTried(g);
+  listLines(t).then((ls) => {
+    if (g !== playGen) return;
+    const cur = lineSel.get(t.path) ?? ls[0]?.id;
+    if (cur) tried.add(cur);
+    const nx = ls.find((l) => !tried.has(l.id));
+    if (!nx) return batch(() => failPlay(t, why));
+    dbg("next line: " + nx.id);
+    batch(() => { lineSel.set(t.path, nx.id); startOnline(t, pl.pos, g); });
+  }, () => batch(() => failPlay(t, why)));
+  return true;
 }
 
 function onEnded() {
