@@ -6,18 +6,18 @@
 
 set(MMPLAYER_DEPS_DIR "${CMAKE_BINARY_DIR}/deps" CACHE PATH "Download/extract cache for pinned deps")
 
-set(DG_VER "0.6.3")
-set(DG_TAG "v0.6.3")
+set(DG_VER "0.6.4")
+set(DG_TAG "v0.6.4")
 set(MMPV_TAG "v0.1.4")
 
 if(WIN32)
   set(DG_PKG "drawgui-${DG_VER}-windows-x64.zip")
-  set(DG_SHA "d6ae9f0b4fce718161afd71f8fe6b8e5a443fd0ecf9b12c841746159364dacb2")
+  set(DG_SHA "674aa84fee02e12480112f2b6726d3a912afbcd56da1a581e408cc60921f38bc")
   set(MMPV_PKG "libmmpv-video-win-x86_64.zip")
   set(MMPV_SHA "66958318fd6fb1061755782fafc0d84099ec1d0a23c0b766f7cf47701d8cb1bb")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(DG_PKG "drawgui-${DG_VER}-linux-x64.tar.gz")
-  set(DG_SHA "0e561087d73ae159c3366903098be29c556840a433e62e6fdf4ffbd27518b55a")
+  set(DG_SHA "95547258985b9643d7d4650eb279ff10af595645ecc08535ace429d5b0ea4fd0")
   set(MMPV_PKG "libmmpv-video-linux-x86_64.tar.gz")
   set(MMPV_SHA "6a27b58ac8fa48cb45bdff04ec202fce64409ec5b21dd0bf0f7c04a20ee8c736")
 else()

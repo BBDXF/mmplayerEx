@@ -113,7 +113,7 @@ jobs:
           - **宿主加密原语**：sha1/sha256/sha512、hmac、AES、原始 RSA、randomHex 等，供插件使用。
           - **手动匹配歌词**：正在播放页可搜索全部歌词插件、应用与清除；优先级：手动 > 本地 .lrc > 内嵌 > 自动缓存 > 插件搜索。
           - **修复**：插件 `do_http` 的错误可被 try/catch 捕获（quickjs-ng 的 Internal 错误原先不可捕获，实例回退失效）。
-          - 基于 drawgui v0.6.2（ABI 0.46，`setImageRGBA`）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
+          - 基于 drawgui v0.6.4（ABI 0.46，`setImageRGBA`）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
 
           发布包不含插件（见 `docs/plugins.zh-CN.md`）；插件可能调用第三方非官方接口，使用风险与合规由你自行负责。校验：`SHA256SUMS`。
 
@@ -126,7 +126,7 @@ jobs:
           - **Host crypto primitives**: sha1/sha256/sha512, hmac, AES, raw RSA, randomHex and friends for plugins.
           - **Manual lyric matching**: Now Playing searches all lyrics plugins, applies and clears; priority: manual > local .lrc > embedded > auto cache > plugin search.
           - **Fix**: plugin `do_http` errors are now catchable via try/catch (quickjs-ng marked them Internal, defeating the instance fallback).
-          - Built on drawgui v0.6.2 (ABI 0.46, `setImageRGBA`) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
+          - Built on drawgui v0.6.4 (ABI 0.46, `setImageRGBA`) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
 
           The packages ship no plugins (see `docs/plugins.md`); plugins may call unofficial third-party APIs; use and compliance are your responsibility. Checksums: `SHA256SUMS`.
 
