@@ -15,7 +15,7 @@ import * as VM from "./vm.js";
 import * as CV from "./coverview.js";
 import type { Track } from "./model.js";
 
-const COLUMNS = [
+const BASE_COLUMNS = [
   { title: "#", width: 56, min: 40, resizable: false, align: "right" as const },
   { title: "标题", width: 100, min: 100, flex: 3, sortable: true },
   { title: "歌手", width: 80, min: 80, flex: 2, sortable: true },
@@ -24,6 +24,11 @@ const COLUMNS = [
   { title: "类型", width: 64, min: 56, resizable: false, align: "center" as const },
   { title: "", width: 156, min: 156, resizable: false },
 ];
+/** the 类型 column is redundant on the music / video pages (the filter already says it): collapse it to zero width there */
+const COLUMNS = () => {
+  const v = S.view(), hide = v.kind === "all" && (v.arg === "audio" || v.arg === "video");
+  return hide ? BASE_COLUMNS.map((c, i) => (i === 5 ? { ...c, title: "", width: 0, min: 0 } : c)) : BASE_COLUMNS;
+};
 
 interface Cell { m?: string; row: number; col: number; img?: ui.Image; ph?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
 
