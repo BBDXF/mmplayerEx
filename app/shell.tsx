@@ -12,7 +12,7 @@ import * as video from "./video.js";
 import { effect } from "drawgui/reactive";
 
 const NAV: [string, string, string][] = [
-  ["all", "全部歌曲", "music-note"], ["artists", "歌手", "person"], ["albums", "专辑", "album"], ["folders", "文件夹", "folder-open"],
+  ["all", "全部", "home"], ["audio", "音乐", "music-note"], ["video", "视频", "video"], ["artists", "歌手", "person"], ["albums", "专辑", "album"], ["folders", "文件夹", "folder-open"],
   ["now", "正在播放", "play"], ["queue", "播放队列", "queue-next"], ["online", "在线", "music-note"], ["plugins", "插件", "list"], ["settings", "设置", "settings"],
 ];
 const plain = () => { const k = S.view().kind; return k !== "settings" && k !== "now" && k !== "plugins"; };
@@ -35,9 +35,12 @@ export function build() {
   ui.check(dg.dg_window_set_root(window, rootHandle), "window root");
   n.root = ui.wrap(rootHandle);
   n.root.set({ direction: "column", width: "100%", height: "100%", class: "app-root" });
+  // "all" / "audio" / "video" are one view (kind "all") narrowed by arg: the media-type filter
+  const target = (k: string) => (k === "audio" || k === "video" ? { kind: "all", arg: k } : { kind: k, arg: null });
+  const isOn = (k: string) => { const v = S.view(), t = target(k); return v.kind === t.kind && (t.kind !== "all" || (v.arg ?? null) === t.arg); };
   const NavBtn = (p: { k: string; label: string; icon: string }) => (
-    <button class={() => "nav-item" + (S.view().kind === p.k ? " active" : "")} width="100%" height={38} shrink={0} text={p.label} icon={() => (S.view().kind === p.k ? ICON[p.icon + "-f"] : ICON[p.icon]) || undefined}
-      ref={(b) => { n.nav[p.k] = b; }} onActivate={() => S.set({ view: { kind: p.k, arg: null } })} />
+    <button class={() => "nav-item" + (isOn(p.k) ? " active" : "")} width="100%" height={38} shrink={0} text={p.label} icon={() => (isOn(p.k) ? ICON[p.icon + "-f"] : ICON[p.icon]) || undefined}
+      ref={(b) => { n.nav[p.k] = b; }} onActivate={() => S.set({ view: target(p.k) })} />
   );
   const nav = (k: string) => { const [, label, icon] = NAV.find((x) => x[0] === k)!; return <NavBtn k={k} label={label} icon={icon} />; };
   render(() => (
@@ -46,8 +49,8 @@ export function build() {
       <box direction="row" width="100%" grow={1} shrink={1}>
         <box class="sidebar" direction="column" width={232} height="100%" shrink={0} padding_l={16} padding_r={16} padding_t={16} padding_b={16} gap={2}
           visible={() => !chromeHidden()}>
-          <text class="nav-title" width="100%" padding_l={14} text="音乐库" />
-          {nav("all")}{nav("artists")}{nav("albums")}{nav("folders")}{nav("now")}{nav("queue")}{nav("online")}
+          <text class="nav-title" width="100%" padding_l={14} text="媒体库" />
+          {nav("all")}{nav("audio")}{nav("video")}{nav("artists")}{nav("albums")}{nav("folders")}{nav("now")}{nav("queue")}{nav("online")}
           <box class="nav-head" direction="row" align="center" width="100%" height={32} shrink={0} margin_t={6}>
             <text class="nav-title" grow={1} padding_l={14} text="歌单" />
             <button class="ghost btn-new-playlist" width={26} height={28} icon={ICON.add || undefined} tooltip="新建歌单" ref={(b) => { n.plAdd = b; }} />

@@ -7,11 +7,11 @@ import * as L from "./library.js";
 import * as PD from "./playlistdata.js";
 import * as P from "./player.js";
 import { searchItems } from "./search.js";
-import { cmp } from "./util.js";
+import { cmp, isVideo } from "./util.js";
 import type { FoundLyrics, Group, GroupKind, Playlist, Track } from "./model.js";
 
 export const GROUPS: Record<GroupKind, string> = { artists: "歌手", albums: "专辑", folders: "文件夹" };
-export const TITLES: Record<string, string> = { all: "全部歌曲", queue: "播放队列", settings: "设置", plugins: "插件", online: "在线", now: "正在播放", ...GROUPS };
+export const TITLES: Record<string, string> = { all: "全部媒体", queue: "播放队列", settings: "设置", plugins: "插件", online: "在线", now: "正在播放", ...GROUPS };
 
 export const kind = () => S.view().kind;
 export const groupKind = computed<GroupKind | null>(() => (S.view().kind in GROUPS ? (S.view().kind as GroupKind) : null));
@@ -41,7 +41,8 @@ export const source = computed<Source>(() => {
     return { mode: "playlist", playlist: p, tracks: p ? PD.playlistTracks(p) : [] }; }
   if (groupKind()) return { mode: "group", tracks: curGroup()?.tracks ?? [] };
   S.libRev();
-  return { mode: "lib", tracks: L.lib.tracks };
+  const t = S.view().arg; // "audio" | "video" narrows the all-media list by type
+  return { mode: "lib", tracks: t === "video" ? L.lib.tracks.filter((x) => isVideo(x.path)) : t === "audio" ? L.lib.tracks.filter((x) => !isVideo(x.path)) : L.lib.tracks };
 });
 
 // --- sorting (in memory, per source kind: all songs / one group) ---
@@ -81,6 +82,7 @@ export const srcIndex = (row: number): number => shown.peek().idx?.[row] ?? row;
 export const title = computed(() => {
   const k = S.view().kind;
   if (groupKind()) return curGroup()?.label || TITLES[k] || ""; // the selected album / artist / folder name
+  if (k === "all") return S.view().arg === "video" ? "视频" : S.view().arg === "audio" ? "音乐" : TITLES.all;
   return k === "playlist" ? curPlaylist()?.name ?? "歌单" : TITLES[k] ?? "";
 });
 export const sub = computed(() => {
@@ -93,7 +95,7 @@ export const sub = computed(() => {
   if (gk) { const g = curGroup(); return g ? `${c} 首${g.sub ? " · " + g.sub : ""}` : `${groups().length} 个${GROUPS[gk]} · ${c} 首`; }
   if (k === "queue" || k === "playlist") return S.search() ? `${c} 首匹配` : `${c} 首`;
   S.libRev();
-  return L.lib.scanning ? `${c} 首 · 扫描中 ${L.lib.done}/${L.lib.total}` : S.search() ? `${c} 首匹配` : `${c} 首歌曲`;
+  return L.lib.scanning ? `${c} 项 · 扫描中 ${L.lib.done}/${L.lib.total}` : S.search() ? `${c} 项匹配` : `${c} 项${S.view().arg === "video" ? "视频" : S.view().arg === "audio" ? "音乐" : "媒体"}`;
 });
 
 // --- the playing track, its cover and lyrics (player bar + now-playing page) ---

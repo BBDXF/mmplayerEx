@@ -6,7 +6,7 @@ import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
 import { effect, untrack } from "drawgui/reactive";
 import { ICON } from "./ctx.js";
-import { fmt } from "./util.js";
+import { fmt, isVideo } from "./util.js";
 import * as PD from "./playlistdata.js";
 import * as P from "./player.js";
 import * as S from "./store.js";
@@ -84,7 +84,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
   }
   const textOf = (col: number, r: number) => {
     const t = rows()[r];
-    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : (t?.online?.song?.live === true ? "[直播] " : "") + (t?.title ?? "");
+    return col === 0 ? String(VM.srcIndex(r) + 1) : col === 2 ? t?.artist || "未知歌手" : col === 3 ? t?.album || "未知专辑" : col === 4 ? (t?.dur ? fmt(t.dur) : "") : (t?.online?.song?.live === true ? "[直播] " : "") + (t && isVideo(t.path) ? "[视频] " : "") + (t?.title ?? "");
   };
   const cell = (r: number, col: number, node: ui.Node) => {
     let st = cells.get(node.handle);
