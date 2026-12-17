@@ -21,11 +21,11 @@ const URL_RE = /^(https?:\/\/|BV|ml\d|mid:)/i;
 interface Cat { id: string; name: string; children?: Cat[] }
 interface CatState { status: "loading" | "ok" | "error"; error: string; list: Cat[]; group: string; leaf: string }
 interface Entry {
-  key: string; pid: string; page: number; hasMore: boolean; status: "idle" | "loading" | "error"; error: string; loaded: boolean; note: string;
+  key: string; pid: string; sid: string; page: number; hasMore: boolean; status: "idle" | "loading" | "error"; error: string; loaded: boolean; note: string;
   seen: Set<string>; tracks: Track[]; albums: any[]; seenA: Set<string>; pane: "" | "songs" | "albums"; stype: string;
   album?: any; cap: number; truncated: boolean; pending?: Promise<void>;
 }
-const newEntry = (key: string, pid: string, stype = "song", album?: any): Entry => ({ key, pid, page: 1, hasMore: true, status: "idle", error: "", loaded: false, note: "", seen: new Set(), tracks: [], albums: [], seenA: new Set(), pane: "", stype, album, cap: album ? CAP_ALBUM : CAP, truncated: false });
+const newEntry = (key: string, pid: string, stype = "song", album?: any, sid = ""): Entry => ({ key, pid, sid, page: 1, hasMore: true, status: "idle", error: "", loaded: false, note: "", seen: new Set(), tracks: [], albums: [], seenA: new Set(), pane: "", stype, album, cap: album ? CAP_ALBUM : CAP, truncated: false });
 const cnt = (e: Entry | null | undefined) => (e ? e.tracks.length + e.albums.length : 0);
 
 const errMsg = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Error:\s*/, "");
@@ -46,6 +46,13 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   let gen = 0;
   let field!: ui.TextField;
 
+  // sub-sources of a plugin (its getSources: CMS sites, live lists, ...): a second dropdown picks one; it is passed to
+  // getRecommendCategories / recommend / search as the last argument and is part of every cache key
+  interface Sub { id: string; label: string }
+  const subs = signal<Record<string, Sub[]>>({});
+  const subSel = signal<Record<string, string>>(cfg.onlineSub && typeof cfg.onlineSub === "object" ? { ...(cfg.onlineSub as Record<string, string>) } : {});
+  const subsOf = (id: string): Sub[] | undefined => subs.peek()[id];
+  const effSid = (id = effPid()): string => { const l = subsOf(id); if (!l || !l.length) return ""; const c = subSel.peek()[id]; return l.some((x) => x.id === c) ? c : l[0].id; };
   const effPid = (): string => { const l = srcs.peek(); return l.some((p) => p.id === pid.peek()) ? pid.peek() : l[0]?.id ?? ""; };
   const info = (id: string) => srcs.peek().find((p) => p.id === id);
   const has = (id: string, cap: string) => !!info(id)?.capabilities.includes(cap);
@@ -62,11 +69,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     return (Array.isArray(raw) ? raw : []).map(one).filter((c): c is Cat => !!c);
   };
   async function loadCats(id: string) {
+    const sd = effSid(id);
     const c: CatState = { status: "loading", error: "", list: [], group: "", leaf: "" };
-    cats.set(id, c);
+    cats.set(id + "@" + sd, c);
     rev.update((v) => v + 1);
     try {
-      c.list = normCats(await PM.call(id, "getRecommendCategories"));
+      c.list = normCats(await PM.call(id, "getRecommendCategories", sd || undefined));
       c.group = c.list[0]?.id ?? "";
       c.leaf = leavesOf(c)[0]?.id ?? "";
       c.status = "ok";
@@ -74,7 +82,17 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     rev.update((v) => v + 1);
     if (shown() && effPid() === id && kw.peek() === "") sync();
   }
-  const catOf = (id: string) => cats.get(id);
+  const catOf = (id: string, sd = effSid(id)) => cats.get(id + "@" + sd);
+  async function loadSubs(id: string) {
+    if (subsOf(id) !== undefined || loadingSubs.has(id)) return;
+    loadingSubs.add(id);
+    let l: Sub[] = [];
+    try { const r: any = await PM.call(id, "getSources"); l = (Array.isArray(r) ? r : []).filter((x: any) => x && x.id != null).map((x: any) => ({ id: String(x.id), label: String(x.label ?? x.id) })); } catch (e) { /* no sources: single */ }
+    loadingSubs.delete(id);
+    subs.set({ ...subs.peek(), [id]: l });
+    if (shown() && effPid() === id) sync();
+  }
+  const loadingSubs = new Set<string>();
 
   // --- entries ---
   // `base` = the query entry (search / category); `stack` = album detail entries opened on top of it (back pops). curEntry = top of the stack, else base.
@@ -106,20 +124,21 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     bulkMsg.set("");
     const id = cat.peek() === "lyrics" ? "" : effPid(); // lyrics plugins have no browsable list: that category only describes them
     let e: Entry | null = null;
-    if (id) {
-      const k = kw.peek(), st = stypeEff.peek();
+    if (id && has(id, "getSources") && subsOf(id) === undefined) void loadSubs(id); // sync() runs again when they arrive
+    else if (id) {
+      const k = kw.peek(), st = stypeEff.peek(), sd = effSid(id), pre = id + (sd ? "@" + sd : "");
       let key = "";
-      if (k) key = id + "|s|" + st + "|" + k;
+      if (k) key = pre + "|s|" + st + "|" + k;
       else if (has(id, "getRecommendCategories")) {
         const c = catOf(id);
         if (!c) void loadCats(id);
-        else if (c.status === "ok") key = id + "|c|" + c.leaf;
-      } else key = id + "|c|";
+        else if (c.status === "ok") key = pre + "|c|" + c.leaf;
+      } else key = pre + "|c|";
       if (key) {
         e = entries.get(key) ?? null;
         if (!e) {
           if (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
-          e = newEntry(key, id, st);
+          e = newEntry(key, id, st, undefined, sd);
           const ts = info(id)?.searchTypes;
           if (k && ts && ts.length && !ts.includes(st)) { e.loaded = true; e.hasMore = false; e.note = "该插件不支持这种搜索"; }
           entries.set(key, e);
@@ -150,8 +169,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         songsOut = Array.isArray(r?.items) ? r.items : [];
         albumsOut = Array.isArray(r?.albums) ? r.albums : [];
       } else {
-        const c = catOf(e.pid);
-        r = k ? await PM.call(e.pid, "search", k, e.page, e.stype) : await PM.call(e.pid, "recommend", e.page, c && c.status === "ok" ? c.leaf : undefined);
+        const c = catOf(e.pid, e.sid), sv = e.sid || undefined;
+        r = k ? await PM.call(e.pid, "search", k, e.page, e.stype, sv) : await PM.call(e.pid, "recommend", e.page, c && c.status === "ok" ? c.leaf : undefined, sv);
         const items: any[] = Array.isArray(r?.items) ? r.items : [], albs: any[] = Array.isArray(r?.albums) ? r.albums : [];
         if (k && e.stype !== "song") albumsOut = items.concat(albs); else { songsOut = items; albumsOut = albs; }
       }
@@ -192,7 +211,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     const e = curEntry.peek();
     if (e) { e.status = "idle"; void loadMore(e); return; }
     const id = effPid(), c = catOf(id);
-    if (id && c?.status === "error") { cats.delete(id); sync(); }
+    if (id && c?.status === "error") { cats.delete(id + "@" + effSid(id)); sync(); }
   };
 
   // --- album detail (navigation stack) ---
@@ -252,10 +271,10 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     const g = ++gen;
     for (const x of [base, ...stack]) if (x && x.status === "loading") x.status = "idle";
     stack.length = 0;
-    const key = id + "|u|" + text;
+    const key = id + "@" + effSid(id) + "|u|" + text;
     let e = entries.get(key) ?? null;
     if (!e) {
-      e = newEntry(key, id);
+      e = newEntry(key, id, "song", undefined, effSid(id));
       e.hasMore = false;
       e.status = "loading";
       entries.set(key, e);
@@ -361,6 +380,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     prev.set({ ...prev.peek(), msg: "已应用到：" + t.title });
   }
   const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek()) return; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); lyrGen++; lyr.set({ status: "idle", items: [], error: "", pid: "" }); sync(); };
+  const pickSub = (sid: string) => { const id = effPid(); if (!id || sid === effSid(id)) return; const m = { ...subSel.peek(), [id]: sid }; subSel.set(m); cfg.onlineSub = m; saveConfig(); sync(); };
   const pick = (id: string) => { if (id === effPid()) return; pid.set(id); cfg.onlineSource = id; saveConfig(); sync(); };
   const search = () => {
     const text = ui.getText(field).trim();
@@ -375,7 +395,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const pickLeaf = (id: string) => { const c = catOf(effPid()); if (!c) return; c.leaf = id; rev.update((v) => v + 1); sync(); };
 
   // --- derived view state ---
-  const cs = computed(() => (rev(), pid(), srcKey(), catOf(effPid())));
+  const cs = computed(() => (rev(), pid(), srcKey(), subs(), subSel(), catOf(effPid())));
   const twoLevel = computed(() => (rev(), !!cs()?.list.some((x) => x.children?.length) && kw() === "" && depth() === 0));
   const groupList = computed(() => (rev(), kw() === "" && twoLevel() ? cs()!.list : []));
   const leafList = computed(() => { rev(); const c = cs(); return kw() === "" && depth() === 0 && c && c.status === "ok" ? leavesOf(c) : []; });
@@ -455,7 +475,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const Chip = (p: { label: any; on: () => boolean; onClick: () => void; visible?: () => boolean }) => (
     <button class={() => "chip" + (p.on() ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text={p.label} visible={p.visible} onActivate={p.onClick} />
   );
-  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown, catDd!: ui.Dropdown;
+  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown, catDd!: ui.Dropdown, subDd!: ui.Dropdown;
 
   render(() => (
     <>
@@ -464,6 +484,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
           onSelect={(e) => pickCat(e.key === 2 ? "video" : e.key === 3 ? "lyrics" : "music")} />
         <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" visible={() => srcs().length > 0} ref={(d) => { srcDd = d; }}
           onSelect={(e) => { const p = srcs.peek()[e.key - 1]; if (p) pick(p.id); }} />
+        <dropdown class="dg-dropdown source-dd" width={150} height={34} shrink={0} tooltip="站点 / 平台（该插件的子来源）" visible={() => (subs()[effPid()]?.length ?? 0) > 1} ref={(d) => { subDd = d; }}
+          onSelect={(e) => { const l = subsOf(effPid()); const x = l?.[e.key - 1]; if (x) pickSub(x.id); }} />
         <text_field class="search" grow={1} shrink={1} min_width={120} height={34} visible={() => srcs().length > 0} placeholder={() => (cat() === "lyrics" ? "搜索歌词：歌名 歌手" : cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
         <button class="btn" width={88} height={34} shrink={0} text="搜索" visible={() => srcs().length > 0} onActivate={() => search()} />
       </box>
@@ -562,6 +584,10 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   effect(() => {
     const l = srcs(), cur = effPid();
     untrack(() => { srcDd.set("items", l.map((p, i) => [i + 1, p.name])); const i = l.findIndex((p) => p.id === cur); if (i >= 0) srcDd.select(i + 1); });
+  });
+  effect(() => {
+    const id = effPid(), l = subs()[id] ?? [], cur = (subSel(), effSid(id));
+    untrack(() => { subDd.set("items", l.map((x, i) => [i + 1, x.label])); const i = l.findIndex((x) => x.id === cur); if (i >= 0) subDd.select(i + 1); });
   });
   effect(() => {
     rev();
