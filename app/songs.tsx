@@ -30,7 +30,7 @@ const COLUMNS = () => {
   return hide ? BASE_COLUMNS.map((c, i) => (i === 5 ? { ...c, title: "", width: 0, min: 0 } : c)) : BASE_COLUMNS;
 };
 
-interface Cell { m?: string; row: number; col: number; img?: ui.Image; ph?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
+interface Cell { cv?: ui.Node; m?: string; row: number; col: number; img?: ui.Image; ph?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
 
 /** hooks: addTo(tracks, anchorNode) opens the "add to playlist" menu; nearEnd() = a row near the end of the online list was bound (load the next page); note(text) = status line. */
 export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }: { info?: (t: Track) => void; addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void }) {
@@ -66,11 +66,12 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
 
   // --- cells: built once per recycled cell box (state kept per handle), rebound on every row bind ---
   const cells = new Map<number, Cell>();
+  const owner = new Map<number, Cell>(); // child node handle -> its cell
   const label = (cell: ui.Node, props: ui.TextProps) => ui.text(cell, { grow: 1, shrink: 1, min_width: 0, ...props });
   function build(col: number, cell: ui.Node): Cell {
     const st: Cell = { row: -1, col };
     if (col === 1) {
-      const cv = ui.box(cell, { class: "cover cover-row", direction: "column", align: "center", justify: "center", width: 44, height: 44, shrink: 0, overflow: "clip", margin_r: 12 });
+      const cv = st.cv = ui.box(cell, { class: "cover cover-row", direction: "column", align: "center", justify: "center", width: 44, height: 44, shrink: 0, overflow: "clip", margin_r: 12 });
       st.ph = ui.image(cv, { width: 22, height: 22, image_fit: "contain" });
       st.img = ui.image(cv, { width: 44, height: 44, image_fit: "cover", visible: false });
       st.text = label(cell, {});
@@ -96,7 +97,10 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
   };
   const cell = (r: number, col: number, node: ui.Node) => {
     let st = cells.get(node.handle);
-    if (!st) cells.set(node.handle, (st = build(col, node)));
+    if (!st) {
+      cells.set(node.handle, (st = build(col, node)));
+      for (const h of [st.text, st.img, st.ph, st.cv]) if (h) owner.set(h.handle, st); // any node of the cell (a right-click lands on the nearest one)
+    }
     st.row = r;
     binds++;
     // only the title of the playing entry is highlighted, and only in the queue page
@@ -155,10 +159,13 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
   // on the window and keep only table hits (a LIST row has column -1; sidebar playlists are a list).
   ui.on(window, "context_click", (e: any) => {
     log("context_click item=" + e.item + " column=" + e.column + " node=" + (e.node ? "yes" : "no"));
-    if (!(typeof e.item === "number" && e.item >= 0) || (typeof e.column === "number" && e.column < 0)) return;
+    // the event node is a node inside a cell (item stays -1 then): the cell tells the row
+    let row = typeof e.item === "number" ? e.item : -1;
+    if (row < 0 && e.node) { const h = ui.wrap(e.node)?.handle ?? -1; const c = cells.get(h) ?? owner.get(h); if (c) row = c.row; }
+    if (row < 0) return;
     const k = S.view.peek().kind;
     if (k === "settings" || k === "now" || k === "plugins") return; // no table on screen
-    const row = e.item, t = rows()[row];
+    const t = rows()[row];
     if (!t) return;
     ctxRow = row;
     selectedRow = row;
