@@ -154,10 +154,11 @@
 /* ---- fullscreen video overlay (video.ts) ----
    The overlay sits on top of video frames, so it uses its own white-on-black palette
    instead of the surface tokens; the accent play button still uses var(--color-primary).
-   Class hooks (agreed with video.ts): video-overlay = popup root, video-bar + video-top /
+   Class hooks (agreed with video.ts): video-surface = the surface box in the now page, video-bar + video-top /
    video-title / video-sub = top bar, video-ctrl + video-row / video-time / video-seek /
-   video-btn / video-play = bottom controls, video-status = centred loading / ended text. */
-.video-overlay { background-color: #000000; border-width: 0; border-radius: 0; box-shadow: none; }
+   video-btn / video-play = bottom controls, video-status = centred loading / ended text. now-page / now-video = video source area
+   on the now page; now-view = the audio source (cover + lyrics). */
+.video-surface { background-color: #000000; border-width: 0; border-radius: 0; box-shadow: none; }
 .video-bar { background-color: transparent; }
 .video-top { background-image: linear-gradient(180deg, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0) 100%); cursor: default; border-radius: 0; }
 .video-title { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, 0.95); background-color: transparent; }
@@ -180,11 +181,11 @@
 /* centred status text (loading / playback ended) */
 .video-status { font-size: 22px; font-weight: 600; color: rgba(255, 255, 255, 0.95); background-color: transparent; }
 /* seek bar: white-on-video overrides of the playerbar slider colours */
-.video-overlay .dg-slider .track { background-color: rgba(255, 255, 255, 0.3); }
-.video-overlay .dg-slider .fill { background-color: #ffffff; }
-.video-overlay .dg-slider:hover .fill { background-color: var(--color-primary); }
-.video-overlay .dg-slider .thumb { background-color: #ffffff; opacity: 1; }
+.video-surface .dg-slider .track { background-color: rgba(255, 255, 255, 0.3); }
+.video-surface .dg-slider .fill { background-color: #ffffff; }
+.video-surface .dg-slider:hover .fill { background-color: var(--color-primary); }
+.video-surface .dg-slider .thumb { background-color: #ffffff; opacity: 1; }
 /* generic ghost buttons inside the overlay read white too */
-.video-overlay .ghost { color: rgba(255, 255, 255, 0.85); }
-.video-overlay .ghost:hover { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }
-.video-overlay .ghost:hover .icon { icon-color: #ffffff; }
+.video-surface .ghost { color: rgba(255, 255, 255, 0.85); }
+.video-surface .ghost:hover { background-color: rgba(255, 255, 255, 0.15); color: #ffffff; }
+.video-surface .ghost:hover .icon { icon-color: #ffffff; }
