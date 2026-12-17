@@ -513,3 +513,30 @@ export function addOnline(songs: any[], pluginId: string, o: { play?: boolean; n
 const dedupe = (ts: Track[]) => [...new Set(ts)];
 /** append tracks to the queue (same as enqueue) */
 export const queueAdd = enqueue;
+
+// --- quality of the current online item (plugin getQualities / getMediaSource(song, qualityId)) ---------------
+/** the track is an online non-live item of a plugin that can list qualities */
+export const canQuality = (t: Track | null | undefined): boolean =>
+  !!t && !!t.online && t.online.song?.live !== true && !!S.plugins().find((p) => p.id === t.online!.plugin)?.capabilities.includes("getQualities");
+export const qualityOf = (pluginId: string): string | null => {
+  const m = cfg.onlineQuality as Record<string, string> | undefined;
+  return m && typeof m[pluginId] === "string" ? m[pluginId] : null;
+};
+export async function listQualities(t: Track): Promise<{ id: string; label: string }[]> {
+  const qs: any = await plugins.call(t.online!.plugin, "getQualities", t.online!.song);
+  return (Array.isArray(qs) ? qs : []).filter((q: any) => q && q.id != null).map((q: any) => ({ id: String(q.id), label: String(q.label ?? q.id) }));
+}
+/** store the choice per plugin (null = highest available); the playing item reloads at the current position */
+export function setQuality(t: Track, id: string | null) {
+  const m = { ...((cfg.onlineQuality as Record<string, string>) ?? {}) };
+  if (id === null) delete m[t.online!.plugin]; else m[t.online!.plugin] = id;
+  cfg.onlineQuality = m;
+  saveConfig();
+  if (current() === t && S.started.peek()) {
+    const g = ++playGen;
+    srcState = null;
+    try { mpv.command(["stop"]); } catch (e) {}
+    pl.loaded = false;
+    startOnline(t, pl.pos, g);
+  }
+}

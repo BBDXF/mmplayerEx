@@ -8,6 +8,7 @@ import * as S from "./store.js";
 import * as VM from "./vm.js";
 import * as CV from "./coverview.js";
 import * as video from "./video.js";
+import * as Q from "./quality.js";
 
 const MODE_ICON: Record<string, string> = { seq: "list", loop: "repeat", one: "repeat-one", shuffle: "shuffle" };
 const ico = (name: string) => ICON[name] || undefined;
@@ -22,6 +23,8 @@ const isVideo = () => video.isVideoTrack(track());
 
 export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
   let ph!: ui.Image;
+  let openQ: ((a: ui.Node) => void) | null = null;
+  let qBtn!: ui.Node;
   return (
     <box class="playerbar" direction="row" align="center" width="100%" height={88} shrink={0} padding_l={24} padding_r={24} gap={16}
       visible={() => !(hidden && hidden())} ref={(b) => { n.bar = b; }}>
@@ -53,6 +56,8 @@ export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
         </box>
       </box>
       <box class="bar-sec bar-volume" direction="row" align="center" justify="end" grow={1} shrink={1} basis={0} min_width={0} gap={8}>
+        <button class="ghost btn-quality" height={36} padding_l={10} padding_r={10} text={() => (video.isVideoTrack(track()) ? "画质" : "音质")} visible={() => P.canQuality(track())} tooltip="选择画质 / 音质（立即生效）"
+          ref={(b) => { qBtn = b; openQ = Q.create(() => n.bar); }} onActivate={() => openQ?.(qBtn)} />
         <button class="ghost btn-fs-bar" width={36} height={36} visible={() => !!track() && S.started()} icon={() => ico(video.fullscreen() ? "full-screen-minimize" : "full-screen-maximize")}
           tooltip={() => (video.fullscreen() ? "退出全屏（Esc）" : "全屏")} ref={(b) => { n.fsBar = b; }} onActivate={() => video.toggleFullscreen()} />
         <button class="ghost btn-mute" width={36} height={36} icon={() => ico(S.muted() || S.volume() === 0 ? "mute" : "volume")} ref={(b) => { n.mute = b; }} onActivate={() => P.toggleMute()} />

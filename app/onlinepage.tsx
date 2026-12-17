@@ -292,7 +292,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     if (!o) return;
     const items: [number, string][] = [];
     if (o.song?.albumRef) items.push([1, "打开专辑"]);
-    if (o.song?.live !== true && info(o.plugin)?.capabilities.includes("getQualities")) items.push([2, "音质…"]);
+    if (o.song?.live !== true && info(o.plugin)?.capabilities.includes("getQualities")) items.push([2, "音质 / 画质…"]);
     if (!items.length) { ui.setText(n.sub, "这首歌没有可用的操作"); return; }
     mctx = { t, qs: [] };
     menuItems.set(items);

@@ -21,6 +21,7 @@ import { signal, effect, untrack } from "drawgui/reactive";
 import { app, window, ICON, K } from "./ctx.js";
 import { DEBUG, ext, fmt, VIDEO } from "./util.js";
 import * as P from "./player.js";
+import * as Q from "./quality.js";
 import { pl } from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
@@ -218,6 +219,17 @@ export function create(host: VideoHost): VideoUi {
     tooltip: () => P.MODE_NAME[S.mode()],
     onActivate: () => P.cycleMode(),
   }));
+  const qBtn = ui.button(row, fx<ui.ButtonProps>({
+    class: "ghost video-btn",
+    height: 36,
+    padding_l: 10,
+    padding_r: 10,
+    text: "画质",
+    tooltip: "选择画质（立即生效）",
+    visible: () => P.canQuality(VM.track()),
+    onActivate: () => openQ(qBtn),
+  }));
+  const openQ = Q.create(() => row);
   ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
     width: 36,
