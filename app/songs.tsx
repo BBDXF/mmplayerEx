@@ -5,8 +5,8 @@ import * as ui from "drawgui";
 import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
 import { effect, signal, untrack } from "drawgui/reactive";
-import { ICON } from "./ctx.js";
-import { fmt } from "./util.js";
+import { ICON, window } from "./ctx.js";
+import { fmt, log } from "./util.js";
 import { isVideoTrack } from "./video.js";
 import * as PD from "./playlistdata.js";
 import * as P from "./player.js";
@@ -151,8 +151,14 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
         else if (e.key === 3) info?.(t);
       }} />
   ), parent);
-  ui.on(table, "context_click", (e: any) => {
-    const row = e.item ?? -1, t = rows()[row];
+  // The event is delivered to the nearest node with a handle under the pointer (a cell inside the row, not the table), so listen
+  // on the window and keep only table hits (a LIST row has column -1; sidebar playlists are a list).
+  ui.on(window, "context_click", (e: any) => {
+    log("context_click item=" + e.item + " column=" + e.column + " node=" + (e.node ? "yes" : "no"));
+    if (!(typeof e.item === "number" && e.item >= 0) || (typeof e.column === "number" && e.column < 0)) return;
+    const k = S.view.peek().kind;
+    if (k === "settings" || k === "now" || k === "plugins") return; // no table on screen
+    const row = e.item, t = rows()[row];
     if (!t) return;
     ctxRow = row;
     selectedRow = row;
