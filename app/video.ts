@@ -22,6 +22,7 @@ import { app, window, ICON, K } from "./ctx.js";
 import { DEBUG, ext, fmt, VIDEO } from "./util.js";
 import * as P from "./player.js";
 import * as Q from "./quality.js";
+import * as Swap from "./swap.js";
 import { pl } from "./player.js";
 import * as S from "./store.js";
 import * as VM from "./vm.js";
@@ -229,6 +230,16 @@ export function create(host: VideoHost): VideoUi {
     onActivate: () => openQ(qBtn),
   }));
   const openQ = Q.create(() => row);
+  const sBtn = ui.button(row, fx<ui.ButtonProps>({
+    class: "ghost video-btn",
+    width: 36,
+    height: 36,
+    icon: ico("swap"),
+    tooltip: "换源（在其他插件 / 来源找同名，仅换这一次播放）",
+    visible: () => !!VM.track()?.online,
+    onActivate: () => { const t = VM.track(); if (t) openS(t, sBtn); },
+  }));
+  const openS = Swap.create(() => row);
   const lBtn = ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
     width: 36,

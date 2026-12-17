@@ -9,6 +9,8 @@ import * as VM from "./vm.js";
 import * as CV from "./coverview.js";
 import * as video from "./video.js";
 import * as Q from "./quality.js";
+import type { Track } from "./model.js";
+import * as Swap from "./swap.js";
 import { QueuePopup } from "./queuepop.js";
 
 const MODE_ICON: Record<string, string> = { seq: "list", loop: "repeat", one: "repeat-one", shuffle: "shuffle" };
@@ -28,6 +30,8 @@ export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
   let qBtn!: ui.Node;
   let openL: ((a: ui.Node) => void) | null = null;
   let lBtn!: ui.Node;
+  let openS: ((t: Track, a: ui.Node) => void) | null = null;
+  let sBtn!: ui.Node;
   let queueBtn!: ui.Node;
   return (
     <box class="playerbar" direction="row" align="center" width="100%" height={88} shrink={0} padding_l={24} padding_r={24} gap={16}
@@ -60,6 +64,8 @@ export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
         </box>
       </box>
       <box class="bar-sec bar-volume" direction="row" align="center" justify="end" grow={1} shrink={1} basis={0} min_width={0} gap={8}>
+        <button class="ghost btn-swap" width={36} height={36} icon={ico("swap")} visible={() => !!track()?.online} tooltip="换源（在其他插件 / 来源找同名，仅换这一次播放）"
+          ref={(b) => { sBtn = b; openS = Swap.create(() => n.bar); }} onActivate={() => { const t = track(); if (t) openS?.(t, sBtn); }} />
         <button class="ghost btn-lines" width={36} height={36} icon={ico("lines")} visible={() => P.canLines(track())} tooltip="线路（切换后在当前位置重新加载）"
           ref={(b) => { lBtn = b; openL = Q.createLines(() => n.bar); }} onActivate={() => openL?.(lBtn)} />
         <button class="ghost btn-quality" width={36} height={36} icon={ico("quality")} visible={() => P.canQuality(track())} tooltip={() => (video.isVideoTrack(track()) ? "画质" : "音质") + "（立即生效）"}

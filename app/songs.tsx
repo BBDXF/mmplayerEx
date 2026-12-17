@@ -1,6 +1,7 @@
 // Songs view: ONE <table> over the rows computed in vm.ts (all songs / group / playlist / queue).
 // Virtualized: a provider paints only the visible rows; an effect calls table.refresh when rows / the playing track change.
 // Playing entry (queue page only) = title cell class "playing" (look in style.ts). Row buttons (add / up / down / remove) live in the last column.
+import * as Swap from "./swap.js";
 import * as ui from "drawgui";
 import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
@@ -145,6 +146,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
   const ctxItems = signal<[number, string][]>([]);
   const ctxAnchor = signal<ui.Node | undefined>(undefined);
   let ctxMenu!: ui.Menu, ctxRow = -1;
+  const openSwap = Swap.create(() => parent, "bottom-start");
   render(() => (
     <menu class="menu" ref={(m) => { ctxMenu = m; }} items={ctxItems} anchor={ctxAnchor}
       onActivate={(e) => {
@@ -153,6 +155,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
         if (e.key === 1) { const src = VM.source.peek(); if (src.mode === "queue") P.jumpTo(VM.srcIndex(ctxRow)); else if (src.mode === "online") P.playOnline(rows().map((x) => x.online!.song), ctxRow, t.online!.plugin); else P.playList(rows(), ctxRow); S.set({ view: { kind: "now", arg: null } }); }
         else if (e.key === 2) setTimeout(() => addTo([t], ctxAnchor.peek() ?? (table as ui.Node)), 0);
         else if (e.key === 3) info?.(t);
+        else if (e.key === 4) setTimeout(() => openSwap(t, ctxAnchor.peek() ?? (table as ui.Node)), 0);
       }} />
   ), parent);
   // The event is delivered to the nearest node with a handle under the pointer (a cell inside the row, not the table), so listen
@@ -171,7 +174,7 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
     selectedRow = row;
     table.set("selected", row);
     const on = VM.source.peek().mode === "online";
-    ctxItems.set([[1, "播放"], ...(on ? [] : [[2, "加入歌单…"] as [number, string]]), [3, "详细信息"]]);
+    ctxItems.set([[1, "播放"], ...(on ? [] : [[2, "加入歌单…"] as [number, string]]), [3, "详细信息"], ...(t.online ? [[4, "换源…"] as [number, string]] : [])]);
     ctxAnchor.set((e.node ? ui.wrap(e.node) : null) ?? (table as ui.Node));
     ctxMenu.call("open");
   });

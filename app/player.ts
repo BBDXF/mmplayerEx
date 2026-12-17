@@ -117,7 +117,7 @@ function tryRecover(reason: string): boolean {
   const s = srcState;
   if (!t || !isOnline(t) || !s || s.gen !== playGen || !pl.loaded) return false;
   const g = playGen;
-  if (t.online!.song?.live === true) {
+  if (eff(t).song?.live === true) {
     if (Date.now() - recPlayAt > 30000) recTries = 0;
     if (recTries >= 5) { pl.error = "直播中断，重试失败：" + t.title; pl.loaded = false; pl.paused = true; return true; }
     const delay = 1000 * 2 ** recTries++;
@@ -186,7 +186,7 @@ function failPlay(t: Track, msg: string) {
   skipAfterError();
 }
 function startOnline(t: Track, startAt: number, gen: number) {
-  const o = t.online!;
+  const o = eff(t);
   const info = S.plugins.peek().find((p) => p.id === o.plugin);
   if (!info || (info.type !== "music" && info.type !== "video") || info.status !== "ok" || !info.enabled) return failPlay(t, `插件 ${o.plugin} 不可用`);
   resolving = true;
@@ -232,15 +232,34 @@ function startOnline(t: Track, startAt: number, gen: number) {
   });
 }
 
+// --- source swap (换源): play a same-named item from another plugin / source instead, for this item only (memory only) ---
+const swapSel = new Map<string, { plugin: string; song: any }>(); // item key -> the replacement the user chose
+/** what actually plays for the track: the swapped-in item, else its own */
+export const eff = (t: Track): { plugin: string; song: any } => swapSel.get(t.path) ?? t.online!;
+export const swapOf = (t: Track): { plugin: string; song: any } | null => swapSel.get(t.path) ?? null;
+/** pick a replacement (null = back to the original); the playing item reloads at the current position */
+export function setSwap(t: Track, to: { plugin: string; song: any } | null) {
+  if (!t.online) return;
+  if (to) swapSel.set(t.path, to); else swapSel.delete(t.path);
+  lineSel.delete(t.path);
+  if (current() === t && S.started.peek()) {
+    const g = ++playGen;
+    srcState = null;
+    try { mpv.command(["stop"]); } catch (e) {}
+    pl.loaded = false;
+    startOnline(t, pl.pos, g);
+  }
+}
+
 // --- lines (线路): other ways to get the SAME item from the same plugin (getLines / getMediaSource's 3rd argument) ---
 const lineSel = new Map<string, string>(); // item key -> chosen line id (memory only)
 let lineTriedState: { gen: number; ids: Set<string> } = { gen: -1, ids: new Set() };
 const lineTried = (gen: number) => (lineTriedState.gen === gen ? lineTriedState.ids : (lineTriedState = { gen, ids: new Set() }).ids);
 /** the item belongs to a plugin that implements getLines */
 export const canLines = (t: Track | null | undefined): boolean =>
-  !!t && !!t.online && !!S.plugins().find((p) => p.id === t.online!.plugin)?.capabilities.includes("getLines");
+  !!t && !!t.online && !!S.plugins().find((p) => p.id === eff(t).plugin)?.capabilities.includes("getLines");
 export async function listLines(t: Track): Promise<{ id: string; label: string }[]> {
-  const ls: any = await plugins.call(t.online!.plugin, "getLines", t.online!.song);
+  const ls: any = await plugins.call(eff(t).plugin, "getLines", eff(t).song);
   return (Array.isArray(ls) ? ls : []).filter((l: any) => l && l.id != null).map((l: any) => ({ id: String(l.id), label: String(l.label ?? l.id) }));
 }
 export const lineOf = (t: Track): string | null => lineSel.get(t.path) ?? null;
@@ -568,19 +587,19 @@ export const queueAdd = enqueue;
 // --- quality of the current online item (plugin getQualities / getMediaSource(song, qualityId)) ---------------
 /** the track is an online non-live item of a plugin that can list qualities */
 export const canQuality = (t: Track | null | undefined): boolean =>
-  !!t && !!t.online && t.online.song?.live !== true && !!S.plugins().find((p) => p.id === t.online!.plugin)?.capabilities.includes("getQualities");
+  !!t && !!t.online && eff(t).song?.live !== true && !!S.plugins().find((p) => p.id === eff(t).plugin)?.capabilities.includes("getQualities");
 export const qualityOf = (pluginId: string): string | null => {
   const m = cfg.onlineQuality as Record<string, string> | undefined;
   return m && typeof m[pluginId] === "string" ? m[pluginId] : null;
 };
 export async function listQualities(t: Track): Promise<{ id: string; label: string }[]> {
-  const qs: any = await plugins.call(t.online!.plugin, "getQualities", t.online!.song);
+  const qs: any = await plugins.call(eff(t).plugin, "getQualities", eff(t).song);
   return (Array.isArray(qs) ? qs : []).filter((q: any) => q && q.id != null).map((q: any) => ({ id: String(q.id), label: String(q.label ?? q.id) }));
 }
 /** store the choice per plugin (null = highest available); the playing item reloads at the current position */
 export function setQuality(t: Track, id: string | null) {
   const m = { ...((cfg.onlineQuality as Record<string, string>) ?? {}) };
-  if (id === null) delete m[t.online!.plugin]; else m[t.online!.plugin] = id;
+  if (id === null) delete m[eff(t).plugin]; else m[eff(t).plugin] = id;
   cfg.onlineQuality = m;
   saveConfig();
   if (current() === t && S.started.peek()) {

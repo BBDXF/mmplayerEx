@@ -69,6 +69,12 @@ for (const n of ["branch-fork", "arrow-routing", "globe", "link", "list"]) {
   const id = dg.dg_app_load_icon(app, n, "regular", 0);
   if (id > 0) { ICON.lines = id; console.log("lines icon: " + n); break; }
 }
+// source swap (换源) glyph
+ICON.swap = 0;
+for (const n of ["arrow-swap", "arrows-left-right", "arrow-sync", "swap-horizontal", "arrow-repeat-all"]) {
+  const id = dg.dg_app_load_icon(app, n, "regular", 0);
+  if (id > 0) { ICON.swap = id; console.log("swap icon: " + n); break; }
+}
 dg.dg_app_set_image_cache_limit(app, 96n * 1024n * 1024n);
 
 export const window = ui.createWindow(app, {
