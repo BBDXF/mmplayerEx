@@ -144,7 +144,7 @@ effect(() => {
 // --- adding folders: native dialog -------------------------------------------------------------------------------------------------
 let pendingDialog = -1;
 export function addFolder() {
-  const start = cfg.folders.length ? cfg.folders[cfg.folders.length - 1] : "";
+    const start = cfg.folders.length ? cfg.folders[cfg.folders.length - 1] : "";
   const r = dg.dg_window_show_open_folder_dialog(window, 0, start && sys.isDir(start) ? start : "");
   if (r.status < 0) return console.log("native folder dialog unavailable: " + dg.dg_last_error());
   pendingDialog = r.out_request_id;
@@ -153,6 +153,14 @@ ui.on(n.addFolder, "activate", addFolder);
 ui.on(window, "file_dialog", (e) => {
   if (e.x !== pendingDialog && pendingDialog !== -1) return;
   pendingDialog = -1;
+  if (e.y === 2) { // the platform has no file-dialog backend (no xdg portal / zenity, e.g. WSL): type the path instead
+    const start = cfg.folders.length ? cfg.folders[cfg.folders.length - 1] : "";
+    return pls.prompt("添加文件夹：输入完整路径（也可直接把文件夹拖入窗口）", start, (path) => {
+      const q = norm(path.trim());
+      if (q && sys.isDir(q)) addLibraryFolder(q);
+      else ui.setText(n.sub, "不是有效的文件夹：" + path);
+    });
+  }
   if (e.y !== K.DG_FILE_DIALOG_OK || e.item < 0) return;
   const t = dg.dg_event_get_text(app, e.item_key, 0);
   if (t.status >= 0) addLibraryFolder(t.text);
