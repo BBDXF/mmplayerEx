@@ -24,7 +24,7 @@
 .pl-list { background-color: transparent; border-width: 0; }
 .nav-sep { background-color: var(--color-border); border-width: 0; }
 .nav-group { background-color: transparent; border-width: 0; }
-.nav-group .nav-item .icon { icon-color: var(--color-primary); }
+.nav-group .nav-item .icon { icon-color: var(--color-success); }
 
 /* ---- group lists (artists / albums / folders) ---- */
 .group-list { background-color: var(--color-surface); border-color: var(--color-border); border-width: 0 1px 0 0; }
