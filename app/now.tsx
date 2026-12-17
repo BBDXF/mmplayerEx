@@ -23,6 +23,8 @@ const PAD = 5, ROW = 56, FOLLOW_PAUSE = 3000, CENTRE = 2;
 
 export const showLyrics = signal(true);
 const isVideoPathNow = () => isVideoPath(VM.track()?.path ?? "");
+/** nothing playing: no track, or a restored queue entry that is still unloaded and paused */
+const idle = () => !VM.track() || (!S.loaded() && S.paused());
 /** the playing track is a local video: the "now" page then shows the video surface in the
  * content area (no cover/lyrics) and controls stay in the shared player bar. Derived from
  * the playing track, so a mixed queue switches sources seamlessly. */
@@ -61,7 +63,7 @@ export function create(parent: ui.Node) {
       visible={() => active()}>
       {/* idle view: nothing is loaded */}
       <box class="now-idle" direction="column" align="center" justify="center" width="100%" grow={1} shrink={1} min_height={0} gap={14}
-        visible={() => !VM.track()}>
+        visible={idle}>
         <text class="cover-note-big" width={160} height={120} text_align="center" text="♪" />
         <text class="now-title" width="100%" text_align="center" text="没有正在播放的内容" />
         <text class="page-sub" width="100%" text_align="center" text="从媒体库选择一首音乐或一个视频，双击即可开始播放" />
@@ -70,7 +72,7 @@ export function create(parent: ui.Node) {
       </box>
       {/* audio view: cover + info (left) and lyrics (right) */}
       <box class="now-view" ref={(b) => { audio = b; }} direction="row" align="center" justify="center" width="100%" grow={1} shrink={1} min_height={0} gap={() => (showLyrics() ? 56 : 0)}
-        visible={() => !!VM.track() && !isVideoPathNow()}>
+        visible={() => !idle() && !isVideoPathNow()}>
         <box class="now-side" direction="column" align="start" justify="center" width={SIZE} shrink={0} gap={20}>
           <box class="cover now-cover" width={SIZE} height={SIZE} shrink={0} overflow="clip">
             <image width={SIZE} height={SIZE} image_fit="cover" visible={false} ref={(i) => { img = i; }} />
@@ -105,7 +107,7 @@ export function create(parent: ui.Node) {
       </box>
       {/* video view: the surface (video.ts) is mounted here by main.ts (video.create) */}
       <box class="now-video" ref={(b) => { videoArea = b; }} direction="column" width="100%" grow={1} shrink={1} min_width={0} min_height={0}
-        visible={() => isVideoPathNow()} />
+        visible={() => !idle() && isVideoPathNow()} />
     </box>
   ), parent);
   match = LM.create(parent);
