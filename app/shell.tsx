@@ -62,7 +62,7 @@ export function build() {
           {nav("plugins")}{nav("settings")}
         </box>
         <box class="main" direction="column" grow={1} shrink={1} height="100%" min_width={0} ref={(m) => { n.main = m; }}>
-          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
+          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : S.view().kind === "online" ? 64 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
             visible={() => !chromeHidden()}>
             <box class="cover page-cover" direction="column" align="center" justify="center" width={136} height={136} shrink={0} overflow="clip" visible={big}>
               <image width={64} height={64} image_fit="contain" ref={(i) => { phPage = i; }} />

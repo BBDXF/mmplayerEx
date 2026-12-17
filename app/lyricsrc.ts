@@ -230,10 +230,29 @@ export async function searchCandidates(t: Track, keyword: string): Promise<Searc
   return out;
 }
 
-/** Fetch the chosen lyric and store it as the track's manual lyric. Resolves to the LRC text; throws a readable Error. */
-export async function applyCandidate(t: Track, pid: string, c: Cand): Promise<string> {
+/** Search ONE lyrics plugin (the online page's lyrics category). */
+export async function searchOne(pid: string, keyword: string): Promise<Cand[]> {
+  const kw = keyword.trim();
+  const r = await call<unknown>(pid, "searchLyrics", { keyword: kw, title: kw, artist: "", durationMs: 0 });
+  const out: Cand[] = [];
+  if (Array.isArray(r)) for (const x of r.slice(0, 50)) {
+    if (!x || x.id == null || x.id === "") continue;
+    out.push({ id: String(x.id), title: String(x.title ?? ""), artist: String(x.artist ?? ""), album: x.album ? String(x.album) : undefined, durationMs: Number(x.durationMs) || 0 });
+  }
+  return out;
+}
+/** The LRC text of a candidate (throws a readable Error when there is none). */
+export async function fetchLrc(pid: string, c: Cand): Promise<string> {
   const lrc = await call<unknown>(pid, "getLyricById", c.id);
   if (!isLrc(lrc)) throw new Error("该歌词没有时间轴或为空");
+  return lrc;
+}
+
+/** Fetch the chosen lyric and store it as the track's manual lyric. Resolves to the LRC text; throws a readable Error. */
+export async function applyCandidate(t: Track, pid: string, c: Cand): Promise<string> {
+  return applyText(t, await fetchLrc(pid, c));
+}
+export function applyText(t: Track, lrc: string): string {
   const f = fileOf(t);
   sys.mkdir(dir());
   sys.writeFile(f + ".lrc", lrc);

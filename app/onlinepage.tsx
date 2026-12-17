@@ -10,6 +10,9 @@ import { cfg, saveConfig } from "./config.js";
 import * as P from "./player.js";
 import * as CV from "./coverview.js";
 import { onlineTrack, trackFromSong } from "./online.js";
+import * as LS from "./lyricsrc.js";
+import { dropLyrics } from "./lyrics.js";
+import * as VM from "./vm.js";
 import type { PluginInfo, Track } from "./model.js";
 
 const CAP = 1000, CAP_ALBUM = 2000, MAX_ENTRIES = 24;
@@ -185,6 +188,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     if (curEntry.peek() === e) publish();
   }
   const retry = () => {
+    if (cat.peek() === "lyrics") return void lyricSearch(kw.peek());
     const e = curEntry.peek();
     if (e) { e.status = "idle"; void loadMore(e); return; }
     const id = effPid(), c = catOf(id);
@@ -322,11 +326,46 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   }
 
   // --- actions ---
-  const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek()) return; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); sync(); };
+  // --- lyrics category: search ONE lyrics plugin (the source dropdown), preview a result, apply it to the playing track ---
+  const lyr = signal<{ status: "idle" | "loading" | "ok" | "empty" | "error"; items: LS.Cand[]; error: string; pid: string }>({ status: "idle", items: [], error: "", pid: "" });
+  let lyrGen = 0, lyrList!: ui.List, lyrDlg!: ui.Popup;
+  const prev = signal<{ title: string; text: string; busy: boolean; msg: string }>({ title: "", text: "", busy: false, msg: "" });
+  let prevCand: { pid: string; c: LS.Cand; lrc: string } | null = null;
+  async function lyricSearch(text: string) {
+    const id = effPid(), g = ++lyrGen;
+    if (!id || !text.trim()) { lyr.set({ status: "idle", items: [], error: "", pid: id }); return; }
+    lyr.set({ status: "loading", items: [], error: "", pid: id });
+    try {
+      const items = await LS.searchOne(id, text);
+      if (g === lyrGen) lyr.set({ status: items.length ? "ok" : "empty", items, error: "", pid: id });
+    } catch (e) { if (g === lyrGen) lyr.set({ status: "error", items: [], error: errMsg(e), pid: id }); }
+  }
+  async function openLyric(i: number) {
+    const l = lyr.peek(), c = l.items[i];
+    if (!c) return;
+    prevCand = null;
+    prev.set({ title: c.title + (c.artist ? " - " + c.artist : ""), text: "", busy: true, msg: "正在获取歌词…" });
+    lyrDlg.call("open");
+    try {
+      const lrc = await LS.fetchLrc(l.pid, c);
+      prevCand = { pid: l.pid, c, lrc };
+      prev.set({ title: prev.peek().title, text: lrc.replace(/\[[^\]]*\]/g, "").replace(/\n{3,}/g, "\n\n").trim(), busy: false, msg: "" });
+    } catch (e) { prev.set({ title: prev.peek().title, text: "", busy: false, msg: "获取失败：" + errMsg(e) }); }
+  }
+  function applyLyric() {
+    const t = P.current();
+    if (!t || !prevCand) return;
+    LS.applyText(t, prevCand.lrc);
+    dropLyrics(t.path);
+    VM.reloadLyrics();
+    prev.set({ ...prev.peek(), msg: "已应用到：" + t.title });
+  }
+  const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek()) return; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); lyrGen++; lyr.set({ status: "idle", items: [], error: "", pid: "" }); sync(); };
   const pick = (id: string) => { if (id === effPid()) return; pid.set(id); cfg.onlineSource = id; saveConfig(); sync(); };
   const search = () => {
     const text = ui.getText(field).trim();
     kw.set(text);
+    if (cat.peek() === "lyrics") return void lyricSearch(text);
     if (text && URL_RE.test(text) && has(effPid(), "resolveUrl")) void tryResolve(text).then((ok) => { if (!ok) sync(); });
     else sync();
   };
@@ -341,12 +380,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const groupList = computed(() => (rev(), kw() === "" && twoLevel() ? cs()!.list : []));
   const leafList = computed(() => { rev(); const c = cs(); return kw() === "" && depth() === 0 && c && c.status === "ok" ? leavesOf(c) : []; });
   const rows = () => S.onlineRows();
-  const hasItems = computed(() => (rev(), cnt(curEntry()) > 0));
+  const hasItems = computed(() => (rev(), cat() === "lyrics" ? lyr().items.length > 0 : cnt(curEntry()) > 0));
   const albumsShown = computed(() => (rev(), albumRows().length > 0));
   const phase = computed<string>(() => {
     rev(); curEntry();
-    if (cat() === "lyrics") return "lyrics";
     if (!srcs().length) return "noplugin";
+    if (cat() === "lyrics") { const s = lyr().status; return s === "idle" ? "lyrics" : s === "ok" ? "lyrics-ok" : s; }
     const e = curEntry.peek(), c = cs();
     if (!e) return kw() === "" ? (c?.status === "error" ? "error" : has(effPid(), "getRecommendCategories") || !has(effPid(), "recommend") && !has(effPid(), "getRecommendCategories") ? (c?.status === "loading" || !c ? "loading" : "empty") : "loading") : "empty";
     if (cnt(e)) return e.status === "loading" ? "more" : e.status === "error" ? "moreerr" : "ok";
@@ -355,7 +394,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const bigTitle = computed(() => {
     switch (phase()) {
       case "noplugin": return "还没有可用的" + CAT_NAME[cat()] + "插件";
-      case "lyrics": return srcs().length ? "歌词插件（" + srcs().length + " 个已启用）" : "还没有可用的歌词插件";
+      case "lyrics": return "搜索歌词";
       case "loading": return "加载中…";
       case "error": return "加载失败";
       case "note": return curEntry()?.note ?? "";
@@ -366,7 +405,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const bigSub = computed(() => {
     const p = phase();
     if (p === "noplugin") return "把" + CAT_NAME[cat()] + "插件（.js）放进插件文件夹并启用，或打开「插件」页查看。";
-    if (p === "lyrics") return (srcs().length ? srcs().map((x) => x.name).join("、") + "。" : "") + "歌词会在播放时自动匹配；在「正在播放」页点「匹配歌词」可手动搜索。";
+    if (p === "lyrics") return "输入歌名 / 歌手，搜索当前来源的歌词；点击结果可预览，并可应用到正在播放的歌曲。歌词也会在播放时自动匹配。";
+    if (p === "error" && cat() === "lyrics") return lyr().error;
     if (p === "error") { rev(); return curEntry()?.error || cs()?.error || ""; }
     return "";
   });
@@ -375,7 +415,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     const p = phase();
     if (p === "more") return "加载中…";
     if (p === "moreerr") return "加载失败：" + (curEntry()?.error ?? "");
-    if (p === "ok") { const e = curEntry(); return e && !e.hasMore ? (e.truncated || cnt(e) >= e.cap ? `已显示前 ${cnt(e)} 项` : "没有更多了") : ""; }
+    if (p === "lyrics-ok") return `${lyr().items.length} 条歌词`;
+    if (p === "ok") { const e = curEntry(); return e ? (!e.hasMore ? (e.truncated || cnt(e) >= e.cap ? `已显示前 ${cnt(e)} 项` : `共 ${cnt(e)} 项 · 没有更多了`) : `已加载 ${cnt(e)} 项`) : ""; }
     return "";
   });
   const detailSub = computed(() => {
@@ -390,6 +431,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   interface ARow { row: number; img: ui.Image; ph: ui.Image; name: ui.Text; sub: ui.Text }
   const arows = new Map<number, ARow>();
   let alist!: ui.List;
+  const lrows = new Map<number, { name: ui.Text; sub: ui.Text }>();
+  const fmtMs = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const bindAlbum = (i: number, r: ui.Node) => {
     let st = arows.get(r.handle);
     if (!st) {
@@ -412,20 +455,17 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const Chip = (p: { label: any; on: () => boolean; onClick: () => void; visible?: () => boolean }) => (
     <button class={() => "chip" + (p.on() ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text={p.label} visible={p.visible} onActivate={p.onClick} />
   );
-  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown;
+  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown, catDd!: ui.Dropdown;
 
   render(() => (
     <>
-      <box direction="row" align="center" gap={6} width="100%" height={40} shrink={0}>
-        <Chip label="音乐" on={() => cat() === "music"} onClick={() => pickCat("music")} />
-        <Chip label="视频" on={() => cat() === "video"} onClick={() => pickCat("video")} />
-        <Chip label="歌词" on={() => cat() === "lyrics"} onClick={() => pickCat("lyrics")} />
-      </box>
-      <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0} visible={() => cat() !== "lyrics" && srcs().length > 0}>
-        <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" ref={(d) => { srcDd = d; }}
+      <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0}>
+        <dropdown class="dg-dropdown cat-dd" width={88} height={34} shrink={0} tooltip="分类" ref={(d) => { catDd = d; }}
+          onSelect={(e) => pickCat(e.key === 2 ? "video" : e.key === 3 ? "lyrics" : "music")} />
+        <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" visible={() => srcs().length > 0} ref={(d) => { srcDd = d; }}
           onSelect={(e) => { const p = srcs.peek()[e.key - 1]; if (p) pick(p.id); }} />
-        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} placeholder={() => (cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
-        <button class="btn" width={88} height={34} shrink={0} text="搜索" onActivate={() => search()} />
+        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} visible={() => srcs().length > 0} placeholder={() => (cat() === "lyrics" ? "搜索歌词：歌名 歌手" : cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
+        <button class="btn" width={88} height={34} shrink={0} text="搜索" visible={() => srcs().length > 0} onActivate={() => search()} />
       </box>
       <box direction="row" align="center" gap={6} width="100%" height={36} shrink={0} overflow="clip" visible={() => kw() !== "" && depth() === 0 && types().length > 1}>
         <For each={types} key={(t: string) => t}>
@@ -470,6 +510,35 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         visible={() => shown() && albumsShown()}
         provider={{ count: () => albumRows().length, key: (i: number) => i + 1, bind: bindAlbum }}
         onSelect={(e) => { const a = albumRows.peek()[e.index]; if (a) openAlbum(effPid(), a); }} />
+      <list class="group-list" width="100%" grow={1} shrink={1} min_height={0} rowHeight={56} ref={(l) => { lyrList = l; }}
+        visible={() => shown() && cat() === "lyrics" && lyr().items.length > 0}
+        provider={{
+          count: () => lyr().items.length,
+          key: (i: number) => i + 1,
+          bind: (i: number, r: ui.Node) => {
+            let st = lrows.get(r.handle);
+            if (!st) {
+              const box = ui.box(r, { class: "row-box", direction: "column", justify: "center", width: "100%", height: 56, padding_l: 14, padding_r: 14, gap: 2 });
+              lrows.set(r.handle, (st = { name: ui.text(box, { class: "group-name", width: "100%", text_overflow: "ellipsis" }), sub: ui.text(box, { class: "group-sub", width: "100%", text_overflow: "ellipsis" }) }));
+            }
+            r.set("class", "group-row");
+            const c = lyr.peek().items[i];
+            st.name.set("text", c ? c.title : "");
+            st.sub.set("text", c ? [c.artist, c.album, c.durationMs ? fmtMs(c.durationMs) : ""].filter(Boolean).join(" · ") : "");
+          },
+        }}
+        onSelect={(e) => void openLyric(e.index)} />
+      <popup class="dialog" modal ref={(p) => { lyrDlg = p; }} direction="column" width={520} max_width="92%" padding_l={20} padding_r={20} padding_t={16} padding_b={16} gap={10}>
+        <text class="dlg-title" width="100%" text_overflow="ellipsis" text={() => prev().title} />
+        <scroll class="folder-list" width="100%" height={300} shrink={1} min_height={120}>
+          <text class="set-desc" width="100%" wrap_text height={() => 20 * Math.max(1, prev().text.split("\n").length)} text={() => prev().text} />
+        </scroll>
+        <text class="set-note" width="100%" height={24} shrink={0} text_overflow="ellipsis" text={() => prev().msg} />
+        <box direction="row" justify="end" width="100%" height={36} gap={8} shrink={0}>
+          <button class="accent-btn" height={32} padding_l={14} padding_r={14} text="应用到当前播放" visible={() => !!P.current() && !prev().busy && prev().text !== ""} onActivate={() => applyLyric()} />
+          <button class="btn" width={88} height={32} text="关闭" onActivate={() => lyrDlg.call("close")} />
+        </box>
+      </popup>
       <box direction="row" align="center" width="100%" height={30} shrink={0} gap={10} padding_l={4}
         visible={() => shown() && hasItems() && footer() !== ""}>
         <text class="scan-status" shrink={1} min_width={0} text_overflow="ellipsis" text={footer} />
@@ -487,6 +556,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
 
   // album list refresh + header cover follow the current entry
   effect(() => { albumRows(); untrack(() => alist?.call("refresh")); });
+  effect(() => { lyr(); untrack(() => lyrList?.call("refresh")); });
+  effect(() => { const c = cat(); untrack(() => { catDd.set("items", [[1, "音乐"], [2, "视频"], [3, "歌词"]]); catDd.select(c === "video" ? 2 : c === "lyrics" ? 3 : 1); }); });
   // source dropdown: items follow the enabled music plugins (key = index + 1), selection follows the effective plugin
   effect(() => {
     const l = srcs(), cur = effPid();

@@ -94,7 +94,7 @@ export const sub = computed(() => {
   if (k === "settings" || k === "now") return "";
   if (k === "plugins") { const l = S.plugins(); return l.length ? `${l.length} 个插件 · ${l.filter((p) => p.enabled).length} 个已启用` : ""; }
   const c = rows().length;
-  if (k === "online") return c ? `${c} 首` : "";
+  if (k === "online") return ""; // the count lives in the online page footer
   const gk = groupKind();
   if (gk) { const g = curGroup(); return g ? `${c} 首${g.sub ? " · " + g.sub : ""}` : `${groups().length} 个${GROUPS[gk]} · ${c} 首`; }
   if (k === "queue" || k === "playlist") return S.search() ? `${c} 首匹配` : `${c} 首`;
