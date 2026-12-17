@@ -34,7 +34,7 @@ export const isVideoPath = (p: string) => VIDEO.has(ext(p));
 const LOG = ui.env("MMPLAYER_LOG") === "1" || DEBUG;
 const log = (...a: unknown[]) => { if (LOG) console.log("[video]", ...a); };
 
-// Fixed render size: mpv scales the video to it, image_fit=contain keeps the aspect.
+// Fallback render size (normally the surface's own size, see renderSize()).
 const VW = 960;
 const VH = 540;
 const FRAME_MS = 33;
@@ -287,11 +287,23 @@ export function create(host: VideoHost): VideoUi {
   function clearFrame() { image.setImageRGBA(BLANK, 2, 2, 8, FMT_RGBA8888); }
   effect(() => { S.trackRev(); clearFrame(); }); // new track: blank until its first frame arrives
 
+  // render at the surface's on-screen size (mpv scales/letterboxes into it), capped at 1080p
+  function renderSize(): { w: number; h: number } {
+    try {
+      const r: any = dg.dg_node_get_rect(node.handle);
+      if (r && r.status === 0 && r.w > 0 && r.h > 0) {
+        const k = Math.min(1, 1920 / r.w, 1080 / r.h);
+        return { w: Math.max(2, Math.round(r.w * k) & ~1), h: Math.max(2, Math.round(r.h * k) & ~1) };
+      }
+    } catch { /* fall through */ }
+    return { w: VW, h: VH };
+  }
+
   function tick() {
     if (broken) return;
     let f: any;
     try {
-      f = mpv.renderVideoFrame({ w: VW, h: VH });
+      f = mpv.renderVideoFrame(renderSize());
     } catch (e) {
       broken = true;
       console.log("[video] renderVideoFrame failed: " + (e as Error).message);
