@@ -221,10 +221,9 @@ export function create(host: VideoHost): VideoUi {
   }));
   const qBtn = ui.button(row, fx<ui.ButtonProps>({
     class: "ghost video-btn",
+    width: 36,
     height: 36,
-    padding_l: 10,
-    padding_r: 10,
-    text: "画质",
+    icon: ico("quality"),
     tooltip: "选择画质（立即生效）",
     visible: () => P.canQuality(VM.track()),
     onActivate: () => openQ(qBtn),

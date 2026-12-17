@@ -56,7 +56,7 @@ export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
         </box>
       </box>
       <box class="bar-sec bar-volume" direction="row" align="center" justify="end" grow={1} shrink={1} basis={0} min_width={0} gap={8}>
-        <button class="ghost btn-quality" height={36} padding_l={10} padding_r={10} text={() => (video.isVideoTrack(track()) ? "画质" : "音质")} visible={() => P.canQuality(track())} tooltip="选择画质 / 音质（立即生效）"
+        <button class="ghost btn-quality" width={36} height={36} icon={ico("quality")} visible={() => P.canQuality(track())} tooltip={() => (video.isVideoTrack(track()) ? "画质" : "音质") + "（立即生效）"}
           ref={(b) => { qBtn = b; openQ = Q.create(() => n.bar); }} onActivate={() => openQ?.(qBtn)} />
         <button class="ghost btn-fs-bar" width={36} height={36} visible={() => !!track() && S.started()} icon={() => ico(video.fullscreen() ? "full-screen-minimize" : "full-screen-maximize")}
           tooltip={() => (video.fullscreen() ? "退出全屏（Esc）" : "全屏")} ref={(b) => { n.fsBar = b; }} onActivate={() => video.toggleFullscreen()} />

@@ -57,6 +57,12 @@ for (const [k, n] of [["phMusic", "music-note"], ["phVideo", "video"]]) {
   const id = dg.dg_app_load_icon(app, n, "regular", 0x99888888);
   ICON[k] = id > 0 ? id : 0;
 }
+// quality picker glyph: first of these the icon pack has
+ICON.quality = 0;
+for (const n of ["options", "slide-settings", "top-speed", "settings"]) {
+  const id = dg.dg_app_load_icon(app, n, "regular", 0);
+  if (id > 0) { ICON.quality = id; console.log("quality icon: " + n); break; }
+}
 dg.dg_app_set_image_cache_limit(app, 96n * 1024n * 1024n);
 
 export const window = ui.createWindow(app, {
