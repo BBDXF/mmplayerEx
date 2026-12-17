@@ -112,8 +112,8 @@ jobs:
           - **侧栏**：媒体库 / 播放 / 在线 / 歌单分组，加标题与分割线；文件夹页头部更紧凑。
           - **插件**：类型化 ID（`mm.music.* / mm.video.* / mm.lyrics.*`，旧 ID 自动迁移），插件页按类型排序并可从“官方插件仓库”一键安装；插件规范与示例见 <https://github.com/BBDXF/mmplayer-plugins>。
           - **WSL**：没有文件对话框后端时“添加文件夹”回退为输入路径；文档补充了 zenity 与运行库说明。
-          - **修复**：表格行右键菜单无响应（依赖 drawgui v0.6.4 的修复）。
-          - 基于 drawgui v0.6.4（ABI 0.46）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
+          - **修复**：表格行右键菜单无响应（依赖 drawgui v0.6.5 的修复）。
+          - 基于 drawgui v0.6.5（ABI 0.46）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
 
           发布包不含插件（见 `docs/plugins.zh-CN.md`）；插件可能调用第三方非官方接口，使用风险与合规由你自行负责。校验：`SHA256SUMS`。
 
@@ -125,8 +125,8 @@ jobs:
           - **Sidebar**: library / playback / online / playlists grouped with titles and dividers; a more compact folders page header.
           - **Plugins**: typed ids (`mm.music.* / mm.video.* / mm.lyrics.*`, old ids migrate automatically), the Plugins page sorts by type and installs from the "official plugin repository" in one click; spec and examples: <https://github.com/BBDXF/mmplayer-plugins>.
           - **WSL**: without a file-dialog backend "Add folder" falls back to typing a path; docs now cover zenity and runtime libraries.
-          - **Fix**: right-click on table rows did nothing (needs the drawgui v0.6.4 fix).
-          - Built on drawgui v0.6.4 (ABI 0.46) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
+          - **Fix**: right-click on table rows did nothing (needs the drawgui v0.6.5 fix).
+          - Built on drawgui v0.6.5 (ABI 0.46) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
 
           The packages ship no plugins (see `docs/plugins.md`); plugins may call unofficial third-party APIs; use and compliance are your responsibility. Checksums: `SHA256SUMS`.
 
