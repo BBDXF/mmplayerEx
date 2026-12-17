@@ -117,9 +117,9 @@ function toggleLyrics() {
   else nowPage.setLyrics(!nowPage.isShown());
 }
 const run = shortcuts.init({ searchNode: n.search, goAll, toggleLyrics });
-// video surface: lives in the now page's content area (nowPage.area); fullscreen reparents
-// it onto the window root. player.ts drives show/hide per track.
-video.create({ root: n.root, area: nowPage.area });
+// video surface: lives in the now page's content area (nowPage.area); fullscreen hides the
+// app chrome so the page fills the window. player.ts drives show/hide per track.
+video.create({ area: nowPage.area });
 ui.on(n.search, "text_changed", () => {
   if (searchT !== null) clearTimeout(searchT);
   searchT = setTimeout(() => ((searchT = null), store.set({ search: ui.getText(n.search).trim() })), 60);

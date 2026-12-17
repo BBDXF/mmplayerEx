@@ -8,6 +8,7 @@ import * as S from "./store.js";
 import * as VM from "./vm.js";
 import * as PB from "./playerbar.js";
 import * as CV from "./coverview.js";
+import * as video from "./video.js";
 import { effect } from "drawgui/reactive";
 
 const NAV: [string, string, string][] = [
@@ -25,6 +26,11 @@ const local = () => plain() && S.view().kind !== "online";
 /** Builds the tree under the window root; returns the named nodes. */
 export function build() {
   const n: any = { nav: {}, act: [] };
+  // Fullscreen hides the app chrome (titlebar, sidebar, page header, player bar) and drops
+  // the page padding so the now page's video surface fills the entire window; everything
+  // returns on exit (controls live in the surface's own fullscreen control bar).
+  const chromeHidden = () => video.fullscreen();
+  const pagePad = (p: number) => () => (chromeHidden() ? 0 : p);
   const rootHandle = dg.dg_node_create(app, dg.constants.DG_NODE_TYPE_BOX)!;
   ui.check(dg.dg_window_set_root(window, rootHandle), "window root");
   n.root = ui.wrap(rootHandle);
@@ -36,9 +42,10 @@ export function build() {
   const nav = (k: string) => { const [, label, icon] = NAV.find((x) => x[0] === k)!; return <NavBtn k={k} label={label} icon={icon} />; };
   render(() => (
     <>
-      {SYSTEM_FRAME ? null : <titlebar title="mmplayer" ref={(t) => { n.titlebar = t; }} />}
+      {SYSTEM_FRAME ? null : <titlebar title="mmplayer" visible={() => !chromeHidden()} ref={(t) => { n.titlebar = t; }} />}
       <box direction="row" width="100%" grow={1} shrink={1}>
-        <box class="sidebar" direction="column" width={232} height="100%" shrink={0} padding_l={16} padding_r={16} padding_t={16} padding_b={16} gap={2}>
+        <box class="sidebar" direction="column" width={232} height="100%" shrink={0} padding_l={16} padding_r={16} padding_t={16} padding_b={16} gap={2}
+          visible={() => !chromeHidden()}>
           <text class="nav-title" width="100%" padding_l={14} text="音乐库" />
           {nav("all")}{nav("artists")}{nav("albums")}{nav("folders")}{nav("now")}{nav("queue")}{nav("online")}
           <box class="nav-head" direction="row" align="center" width="100%" height={32} shrink={0} margin_t={6}>
@@ -49,7 +56,8 @@ export function build() {
           {nav("plugins")}{nav("settings")}
         </box>
         <box class="main" direction="column" grow={1} shrink={1} height="100%" min_width={0} ref={(m) => { n.main = m; }}>
-          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}>
+          <box class="page-head" direction="row" align="center" width="100%" height={() => (big() ? 184 : 92)} padding_l={32} padding_r={32} gap={24} shrink={0}
+            visible={() => !chromeHidden()}>
             <box class="cover page-cover" direction="column" align="center" justify="center" width={136} height={136} shrink={0} overflow="clip" visible={big}>
               <image width={136} height={136} image_fit="contain" visible={false} ref={(i) => { effect(() => { CV.bind(i, big() ? VM.rows()[0] ?? null : null, 256); }); }} />
               <text class="cover-note" width={136} height={136} text_align="center" text="♪" />
@@ -63,13 +71,13 @@ export function build() {
             {[0, 1, 2].map((i) => <button class="btn" width={112} height={34} visible={false} ref={(b) => { n.act[i] = b; }} />)}
             <button class="btn btn-add-folder" width={128} height={34} text="添加文件夹" icon={ICON["folder-open"] || undefined} visible={() => S.view().kind === "all"} ref={(b) => { n.addFolder = b; }} />
           </box>
-          <box class="page" direction="column" width="100%" grow={1} shrink={1} padding_l={32} padding_r={32} padding_b={16} min_height={0} ref={(p) => { n.page = p; }}>
+          <box class="page" direction="column" width="100%" grow={1} shrink={1} padding_l={pagePad(32)} padding_r={pagePad(32)} padding_b={pagePad(16)} min_height={0} ref={(p) => { n.page = p; }}>
             <box class="online-head" direction="column" width="100%" shrink={0} visible={() => S.view().kind === "online"} ref={(o) => { n.onlineHead = o; }} />
             <box class="list-page" direction="row" width="100%" grow={() => (collapsed() ? 0 : 1)} shrink={() => (collapsed() ? 0 : 1)} height={() => (collapsed() ? 1 : "auto")} min_height={0} gap={12} visible={plain} ref={(c) => { n.content = c; }} />
           </box>
         </box>
       </box>
-      <PB.PlayerBar n={n} />
+      <PB.PlayerBar n={n} hidden={chromeHidden} />
     </>
   ), n.root);
   if (n.titlebar) {

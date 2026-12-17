@@ -20,9 +20,10 @@ const volText = () => Math.round(S.muted() ? 0 : S.volume()) + "%";
  * overlay is on screen. */
 const isVideo = () => video.isVideoPath(track()?.path ?? "");
 
-export function PlayerBar({ n }: { n: any }) {
+export function PlayerBar({ n, hidden }: { n: any; hidden?: () => boolean }) {
   return (
-    <box class="playerbar" direction="row" align="center" width="100%" height={88} shrink={0} padding_l={24} padding_r={24} gap={16} ref={(b) => { n.bar = b; }}>
+    <box class="playerbar" direction="row" align="center" width="100%" height={88} shrink={0} padding_l={24} padding_r={24} gap={16}
+      visible={() => !(hidden && hidden())} ref={(b) => { n.bar = b; }}>
       <box class="bar-sec bar-track" direction="row" align="center" grow={1} shrink={1} basis={0} min_width={0} gap={12}>
         <box class="cover cover-click" direction="column" align="center" justify="center" width={56} height={56} shrink={0} overflow="clip" tooltip="正在播放" ref={(b) => { n.coverBox = b; }}>
           <image width={56} height={56} image_fit="cover" visible={false} ref={(i) => { n.coverImg = i; effect(() => { const t = track(); CV.bind(i, hasCover() && !isVideo() ? t : null, 128); }); }} />

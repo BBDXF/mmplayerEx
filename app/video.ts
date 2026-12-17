@@ -80,13 +80,14 @@ export const fullscreen = () => fsState();
 export const toggleFullscreen = () => ctrl?.toggleFullscreen();
 
 /** a box in the page content area that the surface must cover (now.tsx) */
-export interface VideoHost { root: ui.Node; area: ui.Node }
+export interface VideoHost { area: ui.Node }
 
 export function create(host: VideoHost): VideoUi {
   const fsSig = fsState; // mirror of DG_WINDOW_STATE_FULLSCREEN (events are the source of truth)
   const activeSig = signal(false); // a local video track is the current one (player show/hide)
-  // visible (and running) only while a video track is active AND the "now" page is current:
-  // the player bar keeps playing underneath on other pages.
+  // Visible only while a video track is active AND the "now" page is current: the player bar
+  // keeps playing underneath on other pages. Fullscreen keeps the surface here (shell.tsx
+  // hides the app chrome so the now page, and this surface with it, fills the whole window).
   const visible = () => activeSig() && S.view().kind === "now";
   let broken = false; // libmpv without the render API: log once, stop the loop
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -95,24 +96,16 @@ export function create(host: VideoHost): VideoUi {
     S.loaded() ? (S.duration() > 0 && S.pos() >= S.duration() - 0.3 ? "播放结束" : "") : "加载中…";
 
   // --- tree: surface(stack) > [ image(100%), bars(100%, column) > [top, status, ctrl] ] ---
-  // The surface is a child of the page content box (now.tsx passes the area as `host.area`),
-  // NOT a popup: it is in normal layout flow, so no geometry dump / placement at all.
-  // Windowed: the now page shows ONLY the surface (the header/page slot stays), so the
-  // video takes the whole content area; the shared player bar stays at the bottom.
-  // Fullscreen: it is moved (dg_node_insert_before keeps identity) to the window root as
-  // the last child and covers the whole window; the bottom control bar appears.
+  // The surface is a normal flow child of the now page's content area (now.tsx passes the
+  // area as `host.area`): 100% x 100%, so it always covers the content area - sidebar on the
+  // left, page header above, player bar below.
+  // Fullscreen does NOT move the node (the window root is a column whose other children fill
+  // it; a reparented node would be crowded by/over the app chrome). Instead the app chrome
+  // is hidden while fullscreen (shell.tsx `chromeHidden`): titlebar, sidebar, page header and
+  // player bar collapse, the page area grows to the whole window and the surface with it.
+  // toggleFs() switches to the "now" page first, so fullscreen entered from any other page
+  // still has the surface on screen.
   const pageArea = host.area;
-  let mountedOn: "page" | "root" = "page";
-  // dg_node_insert_before moves a live node, keeping its identity/state: the same image and
-  // buttons survive the trip to the root and back.
-  function mount(where: "page" | "root") {
-    if (mountedOn === where) return;
-    mountedOn = where;
-    try {
-      const parent = where === "root" ? ui.unwrap(host.root) : ui.unwrap(pageArea);
-      dg.dg_node_insert_before(parent, node.handle, null); // appended: last child (above the app chrome in fullscreen)
-    } catch (e) { log("reparent failed: " + (e as Error).message); }
-  }
   const node = ui.box(pageArea, fx<ui.BoxProps>({
     class: "video-surface",
     direction: "stack",
@@ -248,12 +241,28 @@ export function create(host: VideoHost): VideoUi {
 
   // --- fullscreen / chords -------------------------------------------------------------
   function toggleFs() {
+    // entering fullscreen only makes sense with the now page shown: the surface lives in
+    // the now page's flow (shell.tsx hides the chrome, the page then fills the window), so
+    // from any other page the fullscreen button switches to "now" first.
+    if (!fsSig() && S.view.peek().kind !== "now") S.set({ view: { kind: "now", arg: null } });
     const r = dg.dg_window_set_fullscreen(window, fsSig() ? 0 : 1);
     if (r < 0) console.log("[video] dg_window_set_fullscreen failed: " + dg.dg_last_error());
   }
-  function onEscape() {
-    if (fsSig()) dg.dg_window_set_fullscreen(window, 0);
-  }
+  // action ids for the video chords (>= DG_USER_ACTION_BASE, not in shortcuts.ts byId)
+  ui.on(null, "action", (e) => {
+    const a = (e as any).action_id;
+    if (a === A_TOGGLE) P.togglePause();
+    else if (a === A_BACK) P.seekTo(Math.max(0, S.pos() - 10));
+    else if (a === A_FWD) P.seekTo(S.duration() > 0 ? Math.min(S.duration() - 0.5, S.pos() + 10) : S.pos() + 10);
+    else if (a === A_HIDE) { if (fsSig()) dg.dg_window_set_fullscreen(window, 0); }
+  });
+  // safety net: if the window is no longer fullscreen (a WM-side exit that skipped the
+  // events), the chrome comes back; depth 1 = ignore a resize during the transition itself
+  let resizes = 0;
+  ui.on(window, "window_resized", () => {
+    if (!fsSig() || ++resizes < 2) return;
+    if ((dg.dg_window_get_state(window) & K.DG_WINDOW_STATE_FULLSCREEN) === 0) fsSig.set(false);
+  });
 
   function addChord(chord: string, id: number) {
     const r = dg.dg_app_add_shortcut(app, chord, id);
@@ -326,17 +335,8 @@ export function create(host: VideoHost): VideoUi {
   };
 
   // --- events ---------------------------------------------------------------------------
-  ui.on(window, "window_fullscreen_entered", () => { fsSig.set(true); log("fullscreen entered"); });
-  ui.on(window, "window_fullscreen_left", () => { fsSig.set(false); log("fullscreen left"); });
-  // A local video is "the now playing view": visible only while a video track is active
-  // AND the "now" page is current (other pages hide it; the player bar keeps playing).
-  // Fullscreen moves the node to the window root (last child: covers the whole window);
-  // leaving fullscreen (or hiding) moves it back into the now page's content area.
-  effect(() => {
-    const fs = fsSig(), shown = visible();
-    if (!shown) { if (mountedOn === "root") mount("page"); return; }
-    mount(fs ? "root" : "page");
-  });
+  ui.on(window, "window_fullscreen_entered", () => fsSig.set(true));
+  ui.on(window, "window_fullscreen_left", () => fsSig.set(false));
 
   ctrl = v;
   return v;
