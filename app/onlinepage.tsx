@@ -29,7 +29,10 @@ const errMsg = (e: unknown) => String((e as Error)?.message ?? e).replace(/^Erro
 
 export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node) => void } = { addTo: () => {} }) {
   const shown = () => S.view().kind === "online";
-  const srcs = computed<PluginInfo[]>(() => S.plugins().filter((p) => p.type === "music" && p.status === "ok" && p.enabled));
+  // category: 音乐 / 视频 / 歌词 - picks the plugin type the source dropdown lists
+  const cat = signal<"music" | "video" | "lyrics">(cfg.onlineCategory === "video" || cfg.onlineCategory === "lyrics" ? cfg.onlineCategory : "music");
+  const CAT_NAME = { music: "音乐", video: "视频", lyrics: "歌词" } as const;
+  const srcs = computed<PluginInfo[]>(() => S.plugins().filter((p) => p.type === cat() && p.status === "ok" && p.enabled));
   const srcKey = computed(() => srcs().map((p) => p.id).join("\n"));
   const pid = signal<string>(typeof cfg.onlineSource === "string" ? cfg.onlineSource : "");
   const kw = signal("");
@@ -98,7 +101,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     for (const x of [base, ...stack]) if (x && x.status === "loading") x.status = "idle"; // in-flight responses are dropped by the generation check
     stack.length = 0;
     bulkMsg.set("");
-    const id = effPid();
+    const id = cat.peek() === "lyrics" ? "" : effPid(); // lyrics plugins have no browsable list: that category only describes them
     let e: Entry | null = null;
     if (id) {
       const k = kw.peek(), st = stypeEff.peek();
@@ -319,6 +322,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   }
 
   // --- actions ---
+  const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek()) return; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); sync(); };
   const pick = (id: string) => { if (id === effPid()) return; pid.set(id); cfg.onlineSource = id; saveConfig(); sync(); };
   const search = () => {
     const text = ui.getText(field).trim();
@@ -341,6 +345,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const albumsShown = computed(() => (rev(), albumRows().length > 0));
   const phase = computed<string>(() => {
     rev(); curEntry();
+    if (cat() === "lyrics") return "lyrics";
     if (!srcs().length) return "noplugin";
     const e = curEntry.peek(), c = cs();
     if (!e) return kw() === "" ? (c?.status === "error" ? "error" : has(effPid(), "getRecommendCategories") || !has(effPid(), "recommend") && !has(effPid(), "getRecommendCategories") ? (c?.status === "loading" || !c ? "loading" : "empty") : "loading") : "empty";
@@ -349,7 +354,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   });
   const bigTitle = computed(() => {
     switch (phase()) {
-      case "noplugin": return "还没有可用的音乐插件";
+      case "noplugin": return "还没有可用的" + CAT_NAME[cat()] + "插件";
+      case "lyrics": return srcs().length ? "歌词插件（" + srcs().length + " 个已启用）" : "还没有可用的歌词插件";
       case "loading": return "加载中…";
       case "error": return "加载失败";
       case "note": return curEntry()?.note ?? "";
@@ -359,7 +365,8 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   });
   const bigSub = computed(() => {
     const p = phase();
-    if (p === "noplugin") return "把音乐插件（.js）放进插件文件夹并启用，或打开「插件」页查看。";
+    if (p === "noplugin") return "把" + CAT_NAME[cat()] + "插件（.js）放进插件文件夹并启用，或打开「插件」页查看。";
+    if (p === "lyrics") return (srcs().length ? srcs().map((x) => x.name).join("、") + "。" : "") + "歌词会在播放时自动匹配；在「正在播放」页点「匹配歌词」可手动搜索。";
     if (p === "error") { rev(); return curEntry()?.error || cs()?.error || ""; }
     return "";
   });
@@ -409,10 +416,15 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
 
   render(() => (
     <>
-      <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0} visible={() => srcs().length > 0}>
-        <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="音乐来源（插件）" ref={(d) => { srcDd = d; }}
+      <box direction="row" align="center" gap={6} width="100%" height={40} shrink={0}>
+        <Chip label="音乐" on={() => cat() === "music"} onClick={() => pickCat("music")} />
+        <Chip label="视频" on={() => cat() === "video"} onClick={() => pickCat("video")} />
+        <Chip label="歌词" on={() => cat() === "lyrics"} onClick={() => pickCat("lyrics")} />
+      </box>
+      <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0} visible={() => cat() !== "lyrics" && srcs().length > 0}>
+        <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" ref={(d) => { srcDd = d; }}
           onSelect={(e) => { const p = srcs.peek()[e.key - 1]; if (p) pick(p.id); }} />
-        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} placeholder="搜索在线歌曲；留空显示推荐；可粘贴链接 / BV 号" ref={(f) => { field = f; }} onSubmit={() => search()} />
+        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} placeholder={() => (cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
         <button class="btn" width={88} height={34} shrink={0} text="搜索" onActivate={() => search()} />
       </box>
       <box direction="row" align="center" gap={6} width="100%" height={36} shrink={0} overflow="clip" visible={() => kw() !== "" && depth() === 0 && types().length > 1}>

@@ -657,7 +657,7 @@ bool run_open(Plug* p, const std::string& src, std::string* res) {
   else if (id != p->id) return fail("plugin.id '" + id + "' does not match requested id '" + p->id + "'");
   if (name.empty() || name.size() > 100) return fail("plugin.name must be 1..100 chars");
   if (ver.empty() || ver.size() > 40) return fail("plugin.version must be 1..40 chars");
-  if (type != "music" && type != "lyrics") return fail("plugin.type must be 'music' or 'lyrics'");
+  if (type != "music" && type != "video" && type != "lyrics") return fail("plugin.type must be 'music', 'video' or 'lyrics'");
   std::string desc = sprop("description");
   if (desc.size() > 1000) return fail("plugin.description must be <= 1000 chars");
   JSValue m = JS_NewObject(ctx);

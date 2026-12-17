@@ -96,7 +96,7 @@ export interface View { kind: ViewKind | (string & {}); arg: any }
 export interface PluginVar { key: string; name: string; hint?: string; secret?: boolean; multiline?: boolean }
 export interface PluginInfo {
   id: string; name: string; version: string; author: string;
-  type: "music" | "lyrics";
+  type: "music" | "video" | "lyrics";
   /** one-paragraph usage/config text; may be empty */
   description: string;
   /** full path of the plugin script */

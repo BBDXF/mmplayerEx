@@ -13,7 +13,7 @@ import type { PluginInfo } from "./model.js";
 const SLOTS = 8, LOG_MAX = 200, ROW = 56, LOG_ROW = 20;
 const two = (n: number) => (n < 10 ? "0" : "") + n;
 const clock = (t: number) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
-const TYPE: Record<string, string> = { music: "音乐", lyrics: "歌词" };
+const TYPE: Record<string, string> = { music: "音乐", video: "视频", lyrics: "歌词" };
 
 const STATUS = (p: PluginInfo) => (p.status === "error" ? "err" : p.enabled ? "ok" : "off");
 const STATUS_TEXT = { err: "出错", ok: "正常", off: "已停用" };
