@@ -4,7 +4,7 @@
 import * as ui from "drawgui";
 import { dg } from "drawgui";
 import { render } from "drawgui/jsx";
-import { effect, untrack } from "drawgui/reactive";
+import { effect, signal, untrack } from "drawgui/reactive";
 import { ICON } from "./ctx.js";
 import { fmt, isVideo } from "./util.js";
 import * as PD from "./playlistdata.js";
@@ -27,7 +27,7 @@ const COLUMNS = [
 interface Cell { m?: string; row: number; col: number; img?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
 
 /** hooks: addTo(tracks, anchorNode) opens the "add to playlist" menu; nearEnd() = a row near the end of the online list was bound (load the next page); note(text) = status line. */
-export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void }) {
+export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }: { info?: (t: Track) => void; addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void }) {
   let selectedRow = -1;
   let binds = 0; // provider cell calls
   const rows = () => VM.rows.peek();
@@ -129,6 +129,32 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more }: { ad
         S.set({ view: { kind: "now", arg: null } });
       }} />
   ), parent);
+
+  // right-click a row: play / add to playlist / details
+  const ctxItems = signal<[number, string][]>([]);
+  const ctxAnchor = signal<ui.Node | undefined>(undefined);
+  let ctxMenu!: ui.Menu, ctxRow = -1;
+  render(() => (
+    <menu class="menu" ref={(m) => { ctxMenu = m; }} items={ctxItems} anchor={ctxAnchor}
+      onActivate={(e) => {
+        const t = rows()[ctxRow];
+        if (!t) return;
+        if (e.key === 1) { const src = VM.source.peek(); if (src.mode === "queue") P.jumpTo(VM.srcIndex(ctxRow)); else if (src.mode === "online") P.playOnline(rows().map((x) => x.online!.song), ctxRow, t.online!.plugin); else P.playList(rows(), ctxRow); S.set({ view: { kind: "now", arg: null } }); }
+        else if (e.key === 2) setTimeout(() => addTo([t], ctxAnchor.peek() ?? (table as ui.Node)), 0);
+        else if (e.key === 3) info?.(t);
+      }} />
+  ), parent);
+  ui.on(table, "context_click", (e: any) => {
+    const row = e.item ?? -1, t = rows()[row];
+    if (!t) return;
+    ctxRow = row;
+    selectedRow = row;
+    table.set("selected", row);
+    const on = VM.source.peek().mode === "online";
+    ctxItems.set([[1, "播放"], ...(on ? [] : [[2, "加入歌单…"] as [number, string]]), [3, "详细信息"]]);
+    ctxAnchor.set((e.node ? ui.wrap(e.node) : null) ?? (table as ui.Node));
+    ctxMenu.call("open");
+  });
 
   // reactive: new rows / playing track -> repaint the visible rows
   effect(() => { VM.rows(); S.cur(); S.search(); S.trackRev(); untrack(() => table.call("refresh")); });

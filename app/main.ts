@@ -19,6 +19,7 @@ import * as shell from "./shell.js";
 import * as songs from "./songs.js";
 import * as groups from "./groups.js";
 import * as playlists from "./playlists.js";
+import * as trackinfo from "./trackinfo.js";
 import * as L from "./library.js";
 import * as PD from "./playlistdata.js";
 import * as P from "./player.js";
@@ -42,8 +43,9 @@ const grp = groups.create(n.content, {
   onSelect: (g) => store.set({ view: { kind: S.view.peek().kind, arg: g.key } }),
   onPlay: (g) => g.tracks.length && P.playList(g.tracks, 0),
 });
+const ti = trackinfo.create(n.root);
 let onl: ReturnType<typeof onlinePage.create>;
-const view = songs.create(n.content, { addTo: (tracks, anchor) => pls.addMenu(tracks, anchor), nearEnd: () => onl?.nearEnd(), more: (t, a) => onl?.more(t, a), note: (s) => ui.setText(n.sub, s) });
+const view = songs.create(n.content, { addTo: (tracks, anchor) => pls.addMenu(tracks, anchor), nearEnd: () => onl?.nearEnd(), more: (t, a) => onl?.more(t, a), info: (t) => ti.open(t), note: (s) => ui.setText(n.sub, s) });
 const page = settings.create(n.page, { onAdd: () => addFolder(), onTheme: () => toggleTheme(), onPickTheme: (id: string) => pickTheme(id) });
 const nowPage = now.create(n.page);
 dg.dg_node_set_behaviors(ui.unwrap(n.coverBox), K.DG_BEHAVIOR_PRESSABLE); // a plain box needs the pressable behaviour to receive clicks
