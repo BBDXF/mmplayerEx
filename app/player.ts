@@ -144,7 +144,12 @@ function skipAfterError() {
 // --- online songs: the media URL is resolved at play time (never stored) ------------------------------------------
 let playGen = 0; // bumps on every play request: a late resolve of an older request is dropped
 let resolving = false;
-let srcState: { gen: number; urls: string[]; i: number; opts: string[]; hs: string[]; startAt: number } | null = null;
+let srcState: { gen: number; urls: string[]; i: number; opts: string[]; hs: string[]; startAt: number; meta: SourceMeta } | null = null;
+/** facts the plugin reported for the resolved stream (details dialog) */
+export interface SourceMeta { key: string; kind?: string; quality?: string; mime?: string; host?: string; audioHost?: boolean; backups: number }
+const hostOf = (u: unknown) => (typeof u === "string" ? u.replace(/^[a-z]+:\/\/([^\/?#]+).*$/i, "$1") : undefined);
+/** stream facts of the online item that is currently resolved (null for anything else) */
+export const sourceMeta = (t: Track): SourceMeta | null => (srcState && srcState.meta.key === t.path ? srcState.meta : null);
 const u8len = (s: string) => unescape(encodeURIComponent(s)).length;
 const opt = (k: string, v: string) => `${k}=%${u8len(v)}%${v}`; // mpv option syntax with explicit byte length (no escaping issues)
 const okUrl = (u: unknown): u is string => typeof u === "string" && /^https?:\/\/\S+$/i.test(u);
@@ -203,7 +208,8 @@ function startOnline(t: Track, startAt: number, gen: number) {
     if (okUrl(r.audioUrl)) opts.push(opt("audio-file", r.audioUrl)); // separate audio stream of a DASH-style video
     batch(() => {
       lastMpvError = "";
-      srcState = { gen, urls, i: 0, opts, hs, startAt: o.song?.live === true ? 0 : startAt };
+      const q = r.quality && typeof r.quality === "object" ? r.quality : null;
+      srcState = { gen, urls, i: 0, opts, hs, startAt: o.song?.live === true ? 0 : startAt, meta: { key: t.path, kind: typeof r.kind === "string" ? r.kind : undefined, quality: q ? String(q.label ?? q.id ?? "") || undefined : undefined, mime: typeof r.mime === "string" ? r.mime : undefined, host: hostOf(r.url), audioHost: okUrl(r.audioUrl), backups: urls.length - 1 } };
       try {
         loadUrl(urls[0], opts, srcState.startAt, hs);
         mpv.setProperty("pause", false);
