@@ -71,7 +71,7 @@ Write colours as `var(--color-…)` so light/dark switching keeps working.
 | Region | Classes |
 |---|---|
 | Window / surfaces | `.app-root` (also `.dark` / `.light` for the current variant: `.dark .page-head {…}`), `.main`, `.page`, `.list-page`, `.online-head` |
-| Sidebar | `.sidebar`, `.nav-head`, `.nav-title`, `.nav-item` (`.active` = selected), `.pl-list`, `.btn-new-playlist` |
+| Sidebar | `.sidebar`, `.nav-head`, `.nav-title`, `.nav-sep` (divider), `.nav-group` with `.nav-group-play` / `.nav-group-online` (tinted section boxes), `.nav-item` (`.active` = selected), `.pl-list`, `.btn-new-playlist` |
 | Page header | `.page-head`, `.page-titles`, `.page-title`, `.page-sub`, `.page-cover` (folder / playlist pages), `.search`, `.btn-add-folder` (the Online page dropdowns: category `.dg-dropdown.cat-dd` - solid accent by default - and source `.dg-dropdown.source-dd`, styled like `.search` with an accent border) |
 | Buttons | `.btn`, `.ghost` (`.on` = active), `.accent`, `.accent-btn`, `.chip` (`.on`), status modifier `.danger` (e.g. `.btn.danger`), `.btn-variant` (light/dark) |
 | Song table | `.song-table` (`border: none` removes the table frame), `.header` / `.header .cell`, cells `.tc` (`.sec` = artist/album/time, `.cur` = playing row, `.playing` = playing title), `.cover-row`, `.row-btn` |
