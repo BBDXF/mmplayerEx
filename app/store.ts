@@ -17,6 +17,8 @@ export const themeId = signal(cfg.theme ?? "fluent2");
 export const cur = signal(-1);
 export const paused = signal(true);
 export const loaded = signal(false);
+/** a track was started this session (false for a restored queue entry nobody pressed play on, and after stop) */
+export const started = signal(false);
 export const pos = signal(0);
 export const duration = signal(0);
 export const volume = signal(100);

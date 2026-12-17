@@ -249,6 +249,7 @@ function onEnded() {
 // --- playing --------------------------------------------------------------------------------------------
 function playIndex0(i: number, startAt = 0) {
   if (i < 0 || i >= pl.queue.length) return;
+  S.started.set(true);
   const gen = ++playGen;
   resolving = false;
   srcState = null;
@@ -435,6 +436,7 @@ function stop0() {
   log("player: stop() video.hide()");
   video.hide();
   try { mpv.command(["stop"]); } catch (e) {}
+  S.started.set(false);
   pl.loaded = false;
   pl.paused = true;
   pl.pos = 0;

@@ -23,8 +23,8 @@ const PAD = 5, ROW = 56, FOLLOW_PAUSE = 3000, CENTRE = 2;
 
 export const showLyrics = signal(true);
 const isVideoPathNow = () => isVideoPath(VM.track()?.path ?? "");
-/** nothing playing: no track, or a restored queue entry that is still unloaded and paused */
-const idle = () => !VM.track() || (!S.loaded() && S.paused());
+/** nothing playing: no track, or a restored queue entry nobody has started yet */
+const idle = () => !VM.track() || !S.started();
 /** the playing track is a local video: the "now" page then shows the video surface in the
  * content area (no cover/lyrics) and controls stay in the shared player bar. Derived from
  * the playing track, so a mixed queue switches sources seamlessly. */
