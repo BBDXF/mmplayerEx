@@ -105,28 +105,28 @@ jobs:
           cd ..
           cat > notes.md <<'NOTES'
           ## 中文
-          - **本地视频播放（MVP）**：音乐库/文件夹里的本地视频文件（mp4/mkv/webm 等）直接播放——全屏视频覆盖层、播放控制与进度条照常工作；音频轨正常出声。
-          - **硬件解码**：Linux `hwdec=vaapi-copy`、Windows `hwdec=d3d11va-copy`（不可用时优雅回落软解）；WSL2 自动选择 d3d12 VAAPI 后端（`LIBVA_DRIVER_NAME=d3d12`，配 vgem 渲染节点），Intel 核显 H.264/HEVC 可硬解。
-          - **插件安装**：插件页可从 URL 或粘贴的 JS 源码安装（GitHub blob 链接自动转 raw；.js 文件拖入照旧），装什么、从哪装由你决定。
-          - **插件 ID 统一**：`mm.*` / `mm.lyrics.*` 命名空间；已安装插件首次启动自动迁移，配置、cookie 与在线歌单不丢。
-          - **插件描述**：元数据新增可选 `description`，详情面板显示用途与配置说明。
-          - **宿主加密原语**：sha1/sha256/sha512、hmac、AES、原始 RSA、randomHex 等，供插件使用。
-          - **手动匹配歌词**：正在播放页可搜索全部歌词插件、应用与清除；优先级：手动 > 本地 .lrc > 内嵌 > 自动缓存 > 插件搜索。
-          - **修复**：插件 `do_http` 的错误可被 try/catch 捕获（quickjs-ng 的 Internal 错误原先不可捕获，实例回退失效）。
-          - 基于 drawgui v0.6.4（ABI 0.46，`setImageRGBA`）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
+          - **音乐 + 视频播放器**：侧栏「全部 / 音乐 / 视频」筛选、类型列、音乐页歌手下拉、默认音乐/视频封面图标；行右键菜单（播放 / 加入歌单 / 详细信息），在线条目的详细信息含插件、条目、画质与流信息。
+          - **视频与全屏**：真正的窗口全屏（Esc 退出且不中断播放），画面按节点大小渲染（≤1080p，更清晰）；音频页也支持全屏。
+          - **在线视频**：在线页分类（音乐 / 视频 / 歌词）→ 来源插件 → 推荐 / 搜索；视频插件条目按视频播放（画面 + 独立音轨 `audioUrl`），播放栏与全屏条上有画质 / 音质按钮，切换后在当前位置重新加载。
+          - **播放队列弹窗**：播放栏的队列按钮弹出可滚动列表，高亮当前曲目，点击即切换。
+          - **侧栏**：媒体库 / 播放 / 在线 / 歌单分组，加标题与分割线；文件夹页头部更紧凑。
+          - **插件**：类型化 ID（`mm.music.* / mm.video.* / mm.lyrics.*`，旧 ID 自动迁移），插件页按类型排序并可从“官方插件仓库”一键安装；插件规范与示例见 <https://github.com/BBDXF/mmplayer-plugins>。
+          - **WSL**：没有文件对话框后端时“添加文件夹”回退为输入路径；文档补充了 zenity 与运行库说明。
+          - **修复**：表格行右键菜单无响应（依赖 drawgui v0.6.4 的修复）。
+          - 基于 drawgui v0.6.4（ABI 0.46）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
 
           发布包不含插件（见 `docs/plugins.zh-CN.md`）；插件可能调用第三方非官方接口，使用风险与合规由你自行负责。校验：`SHA256SUMS`。
 
           ## English
-          - **Local video playback (MVP)**: local video files (mp4/mkv/webm, …) in your library/folders play in place — fullscreen video overlay, playback controls and seekbar keep working; audio tracks play as usual.
-          - **Hardware decoding**: `hwdec=vaapi-copy` on Linux, `hwdec=d3d11va-copy` on Windows (graceful software fallback); WSL2 auto-selects the d3d12 VAAPI backend (`LIBVA_DRIVER_NAME=d3d12` with a vgem render node) — Intel iGPU H.264/HEVC decode on the GPU.
-          - **Plugin install**: the Plugins page installs from a URL or pasted JS source (GitHub blob links become raw; .js drops still work) — what and where to install is up to you.
-          - **Plugin ids**: unified under the `mm.*` / `mm.lyrics.*` namespace; installed plugins migrate on first start — settings, cookies and online playlists survive.
-          - **Plugin descriptions**: optional `description` metadata, shown in the detail pane with usage and configuration notes.
-          - **Host crypto primitives**: sha1/sha256/sha512, hmac, AES, raw RSA, randomHex and friends for plugins.
-          - **Manual lyric matching**: Now Playing searches all lyrics plugins, applies and clears; priority: manual > local .lrc > embedded > auto cache > plugin search.
-          - **Fix**: plugin `do_http` errors are now catchable via try/catch (quickjs-ng marked them Internal, defeating the instance fallback).
-          - Built on drawgui v0.6.4 (ABI 0.46, `setImageRGBA`) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
+          - **Music + video player**: sidebar All / Music / Video filters, a type column, an artist dropdown on the music page, default music / video cover glyphs; row right-click menu (play / add to playlist / details) — details of online items include plugin, item, quality and stream facts.
+          - **Video and fullscreen**: real window fullscreen (Esc leaves it without stopping playback), frames rendered at the surface size (≤1080p, sharper); the audio view goes fullscreen too.
+          - **Online video**: online page categories (music / video / lyrics) → source plugin → recommendations / search; video-plugin items play as video (picture + separate audio stream `audioUrl`), with a quality button in the player bar and the fullscreen bar that reloads at the current position.
+          - **Queue popup**: the player bar's queue button opens a scrollable list with the playing entry highlighted; click to switch.
+          - **Sidebar**: library / playback / online / playlists grouped with titles and dividers; a more compact folders page header.
+          - **Plugins**: typed ids (`mm.music.* / mm.video.* / mm.lyrics.*`, old ids migrate automatically), the Plugins page sorts by type and installs from the "official plugin repository" in one click; spec and examples: <https://github.com/BBDXF/mmplayer-plugins>.
+          - **WSL**: without a file-dialog backend "Add folder" falls back to typing a path; docs now cover zenity and runtime libraries.
+          - **Fix**: right-click on table rows did nothing (needs the drawgui v0.6.4 fix).
+          - Built on drawgui v0.6.4 (ABI 0.46) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
 
           The packages ship no plugins (see `docs/plugins.md`); plugins may call unofficial third-party APIs; use and compliance are your responsibility. Checksums: `SHA256SUMS`.
 
