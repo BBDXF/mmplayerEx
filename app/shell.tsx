@@ -91,7 +91,7 @@ export function build() {
             <text_field class="search" width={240} height={34} visible={local} placeholder={() => { const g = VM.groupKind(); return g ? "搜索" + VM.GROUPS[g] : "搜索歌曲、歌手、专辑，支持拼音"; }}
               ref={(t) => { n.search = t; }} />
             {[0, 1, 2].map((i) => <button class="btn" width={112} height={34} visible={false} ref={(b) => { n.act[i] = b; }} />)}
-            <button class="btn btn-add-folder" width={128} height={34} text="添加文件夹" icon={ICON["folder-open"] || undefined} visible={() => S.view().kind === "all"} ref={(b) => { n.addFolder = b; }} />
+            <button class="btn btn-add-folder" width={128} height={34} text="添加文件夹" icon={ICON["folder-open"] || undefined} visible={() => S.view().kind === "all" && !S.view().arg} ref={(b) => { n.addFolder = b; }} />
           </box>
           <box class="page" direction="column" width="100%" grow={1} shrink={1} padding_l={pagePad(32)} padding_r={pagePad(32)} padding_b={pagePad(16)} min_height={0} ref={(p) => { n.page = p; }}>
             <box class="online-head" direction="column" width="100%" shrink={0} visible={() => S.view().kind === "online"} ref={(o) => { n.onlineHead = o; }} />
