@@ -2,7 +2,9 @@
 // One QuickJS runtime+context per plugin, each on its own worker thread (calls to one
 // plugin are serialized). The plugin context is bare (ES builtins + http/storage/env/
 // crypto/util/console, all synchronous); it has no std/os and no access to host objects.
-// Results go back through a mutex-protected queue + dg_post_user_event + pump_plugin().
+// Type "hub" plugins additionally get a `plugins` bridge (list / call): synchronous one-hop
+// RPC to normal plugins -- see the hub bridge section. Results go back through a
+// mutex-protected queue + dg_post_user_event + pump_plugin().
 #include <curl/curl.h>
 
 #include <atomic>
@@ -156,10 +158,17 @@ bool b64dec(const std::string& s, std::string* out) {
 }
 
 // ---------------------------------------------------------------- plugin state
+struct RpcSlot {  // hub bridge: one synchronous cross-plugin call (target worker fills it, the hub thread reads it)
+  std::mutex mu;
+  std::condition_variable cv;
+  bool done = false, ok = false;
+  std::string text;
+};
 struct Task {
   int id = 0;
   bool open = false;
   std::string text, fn;  // open: source; call: fn + args json
+  std::shared_ptr<RpcSlot> rpc;  // set for hub-bridge calls: deliver the result here, not to the main-thread queue
 };
 struct Out {
   enum Kind { Result, Log } kind = Result;
@@ -174,6 +183,8 @@ struct Plug {
   std::mutex mu;
   std::condition_variable cv;
   std::deque<Task> q;
+  std::mutex im;                             // guards type/pname/pver (plugin thread writes at open, hub bridge reads from other threads)
+  std::string type, pname, pver;             // manifest fields, set when open succeeds
   bool stop = false;
   std::atomic<bool> stopf{false};
   std::atomic<int64_t> deadline{0};
@@ -669,7 +680,8 @@ bool run_open(Plug* p, const std::string& src, std::string* res) {
   else if (id != p->id) return fail("plugin.id '" + id + "' does not match requested id '" + p->id + "'");
   if (name.empty() || name.size() > 100) return fail("plugin.name must be 1..100 chars");
   if (ver.empty() || ver.size() > 40) return fail("plugin.version must be 1..40 chars");
-  if (type != "music" && type != "video" && type != "lyrics") return fail("plugin.type must be 'music', 'video' or 'lyrics'");
+  if (type != "music" && type != "video" && type != "lyrics" && type != "hub") return fail("plugin.type must be 'music', 'video', 'lyrics' or 'hub'");
+  { std::lock_guard lk(p->im); p->type = type; p->pname = name; p->pver = ver; }
   std::string desc = sprop("description");
   if (desc.size() > 1000) return fail("plugin.description must be <= 1000 chars");
   JSValue m = JS_NewObject(ctx);
@@ -756,6 +768,7 @@ int interrupt_cb(JSContext*, void* ud) {
   if (steady_ms() > p->deadline) { p->timed_out = true; return 1; }
   return 0;
 }
+void install_hub(JSContext* ctx);  // defined in the host section below (needs enqueue)
 void thread_main(std::shared_ptr<Plug> p) {
   JSRuntime* rt = JS_NewRuntime();
   JS_SetMemoryLimit(rt, 32u * 1024 * 1024);
@@ -780,9 +793,17 @@ void thread_main(std::shared_ptr<Plug> p) {
     p->deadline = steady_ms() + budget_ms();
     Out o; o.plugin = p->id; o.id = t.id; o.is_open = t.open;
     o.ok = t.open ? run_open(p.get(), t.text, &o.text) : run_call(p.get(), t, &o.text);
-    if (t.open && o.ok) o.real = p->id;
+    if (t.open && o.ok) { o.real = p->id; if (p->type == "hub") install_hub(ctx); }  // hub plugins get the `plugins` bridge
     if (!o.ok && p->timed_out) o.text = "plugin call timed out" + (p->last_net.empty() ? std::string() : " (" + p->last_net + ")");
     JS_FreeValue(ctx, JS_GetException(ctx));
+    if (t.rpc) {  // hub-bridge RPC: hand the result straight to the waiting hub thread (never the main-thread queue)
+      std::lock_guard lk(t.rpc->mu);
+      t.rpc->ok = o.ok;
+      t.rpc->text = std::move(o.text);
+      t.rpc->done = true;
+      t.rpc->cv.notify_all();
+      continue;
+    }
     if (t.open && !o.ok) { push(std::move(o)); break; }
     push(std::move(o));
   }
@@ -798,10 +819,8 @@ JSValue make_err(JSContext* ctx, const std::string& m) {
 }
 
 void close_plug(JSContext* ctx, const std::string& id) {
-  auto it = S.plugs.find(id);
-  if (it == S.plugs.end()) return;
-  auto p = it->second;
-  S.plugs.erase(it);
+  std::shared_ptr<Plug> p;
+  { std::lock_guard<std::mutex> lk(S.mu); auto it = S.plugs.find(id); if (it == S.plugs.end()) return; p = it->second; S.plugs.erase(it); }
   p->stopf = true;
   { std::lock_guard<std::mutex> lk(p->mu); p->stop = true; }
   p->cv.notify_all();
@@ -835,6 +854,73 @@ void enqueue(Plug* p, Task&& t) {
   p->cv.notify_one();
 }
 
+// ---------------------------------------------------------------- hub bridge (plugin type "hub" only)
+// `plugins.list()` / `plugins.call(id, fn, argsJson?)`: synchronous one-hop RPC from a hub's worker thread to
+// a normal plugin's worker thread. A hub can never call a hub (or itself); env / storage never cross the bridge
+// -- the target runs its own function with its own env and only the JSON result comes back. The wait is bounded
+// by the hub's remaining call budget, so a fan-out can never outlive the host's per-call timeout; a target that
+// is closed mid-call leaves the hub waiting until that budget runs out (the sub-call then fails, others survive).
+const char* kHubFns[] = {"getSources", "getRecommendCategories", "recommend", "search", "getMediaSource", "getAlbumInfo", "getLines", "getQualities", "resolveUrl", "getSearchSeeds"};
+
+JSValue js_hub_list(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  auto self = static_cast<Plug*>(JS_GetContextOpaque(ctx));
+  std::vector<std::pair<std::string, std::shared_ptr<Plug>>> snap;
+  { std::lock_guard<std::mutex> lk(S.mu); for (auto& [id, pl] : S.plugs) snap.emplace_back(id, pl); }
+  JSValue a = JS_NewArray(ctx);
+  uint32_t i = 0;
+  for (auto& [id, pl] : snap) {
+    if (pl.get() == self) continue;
+    std::string ty, nm, vr;
+    { std::lock_guard<std::mutex> lk(pl->im); ty = pl->type; nm = pl->pname; vr = pl->pver; }
+    if (ty.empty() || ty == "hub") continue;  // still opening, or another hub: not bridgeable
+    JSValue o = JS_NewObject(ctx);
+    JS_SetPropertyStr(ctx, o, "id", JS_NewString(ctx, id.c_str()));
+    JS_SetPropertyStr(ctx, o, "type", JS_NewString(ctx, ty.c_str()));
+    JS_SetPropertyStr(ctx, o, "name", JS_NewString(ctx, nm.c_str()));
+    JS_SetPropertyStr(ctx, o, "version", JS_NewString(ctx, vr.c_str()));
+    JS_SetPropertyUint32(ctx, a, i++, o);
+    JS_FreeValue(ctx, o);
+  }
+  return a;
+}
+
+JSValue js_hub_call(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  auto self = static_cast<Plug*>(JS_GetContextOpaque(ctx));
+  if (argc < 2) return JS_ThrowTypeError(ctx, "plugins.call(id, fn, argsJson?)");
+  std::string id = tostr(ctx, argv[0]), fnm = tostr(ctx, argv[1]);
+  std::string args = argc >= 3 && !JS_IsUndefined(argv[2]) ? tostr(ctx, argv[2]) : std::string("[]");
+  bool known = false;
+  for (const char* k : kHubFns) if (fnm == k) { known = true; break; }
+  if (!known) return JS_ThrowTypeError(ctx, "plugins.call: '%s' is not a plugin API function", fnm.c_str());
+  if (args.size() > 1024 * 1024) return JS_ThrowPlainError(ctx, "plugins.call: args larger than 1 MB");
+  std::shared_ptr<Plug> tgt;
+  { std::lock_guard<std::mutex> lk(S.mu); auto it = S.plugs.find(id); if (it != S.plugs.end()) tgt = it->second; }
+  if (!tgt || tgt.get() == self) return JS_ThrowPlainError(ctx, "plugins.call: plugin '%s' is not available", id.c_str());
+  { std::lock_guard<std::mutex> lk(tgt->im); if (tgt->type.empty() || tgt->type == "hub") return JS_ThrowPlainError(ctx, "plugins.call: '%s' is not a normal plugin", id.c_str()); }
+  auto slot = std::make_shared<RpcSlot>();
+  Task t; t.fn = fnm; t.text = std::move(args); t.rpc = slot;
+  enqueue(tgt.get(), std::move(t));
+  while (true) {  // bounded by this hub call's remaining budget; a closing hub aborts the wait
+    std::unique_lock<std::mutex> lk(slot->mu);
+    if (slot->cv.wait_for(lk, std::chrono::milliseconds(100), [&] { return slot->done; })) break;
+    if (self->stopf.load()) return JS_ThrowPlainError(ctx, "plugins.call: this plugin is closing");
+    if (steady_ms() > self->deadline.load()) return JS_ThrowPlainError(ctx, "plugins.call: timed out waiting for plugin '%s'", id.c_str());
+  }
+  if (!slot->ok) return JS_ThrowPlainError(ctx, "plugins.call %s.%s: %s", id.c_str(), fnm.c_str(), slot->text.c_str());
+  JSValue r = JS_ParseJSON(ctx, slot->text.data(), slot->text.size(), "<rpc>");
+  if (JS_IsException(r)) { JS_FreeValue(ctx, JS_GetException(ctx)); return JS_ThrowPlainError(ctx, "plugins.call %s.%s: result is not JSON", id.c_str(), fnm.c_str()); }
+  return r;
+}
+
+void install_hub(JSContext* ctx) {
+  JSValue g = JS_GetGlobalObject(ctx);
+  JSValue o = JS_NewObject(ctx);
+  fn(ctx, o, "list", js_hub_list, 0);
+  fn(ctx, o, "call", js_hub_call, 3);
+  JS_SetPropertyStr(ctx, g, "plugins", o);
+  JS_FreeValue(ctx, g);
+}
+
 JSValue js_open(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 3) return JS_ThrowTypeError(ctx, "plugin.open(id, source, {storageDir})");
   dg_app_t* app = host_app();
@@ -855,7 +941,7 @@ JSValue js_open(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (JS_IsException(pr)) return pr;
   auto p = std::make_shared<Plug>();
   p->id = id; p->storage_dir = dir; p->adopt = adopt;
-  S.plugs[id] = p;
+  { std::lock_guard<std::mutex> lk(S.mu); S.plugs[id] = p; }
   p->th = std::thread(thread_main, p);
   Task t; t.id = rid; t.open = true; t.text = src;
   enqueue(p.get(), std::move(t));
@@ -863,8 +949,9 @@ JSValue js_open(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
 }
 JSValue js_call(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 3) return JS_ThrowTypeError(ctx, "plugin.call(id, fn, argsJson)");
-  auto it = S.plugs.find(tostr(ctx, argv[0]));
-  if (it == S.plugs.end()) {
+  std::shared_ptr<Plug> tgt;
+  { std::lock_guard<std::mutex> lk(S.mu); auto it = S.plugs.find(tostr(ctx, argv[0])); if (it != S.plugs.end()) tgt = it->second; }
+  if (!tgt) {
     JSValue fns[2];
     JSValue pr = JS_NewPromiseCapability(ctx, fns);
     JSValue e = make_err(ctx, "plugin not open");
@@ -873,16 +960,17 @@ JSValue js_call(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     return pr;
   }
   int rid;
-  JSValue pr = new_pending(ctx, it->first, false, &rid);
+  JSValue pr = new_pending(ctx, tgt->id, false, &rid);
   if (JS_IsException(pr)) return pr;
   Task t; t.id = rid; t.fn = tostr(ctx, argv[1]); t.text = tostr(ctx, argv[2]);
-  enqueue(it->second.get(), std::move(t));
+  enqueue(tgt.get(), std::move(t));
   return pr;
 }
 JSValue js_set_env(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (argc < 2) return JS_ThrowTypeError(ctx, "plugin.setEnv(id, map)");
-  auto it = S.plugs.find(tostr(ctx, argv[0]));
-  if (it == S.plugs.end()) return JS_UNDEFINED;
+  std::shared_ptr<Plug> tgt;
+  { std::lock_guard<std::mutex> lk(S.mu); auto it = S.plugs.find(tostr(ctx, argv[0])); if (it != S.plugs.end()) tgt = it->second; }
+  if (!tgt) return JS_UNDEFINED;
   std::map<std::string, std::string> m;
   if (JS_IsObject(argv[1])) {
     JSPropertyEnum* tab = nullptr; uint32_t n = 0;
@@ -898,8 +986,8 @@ JSValue js_set_env(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
       js_free(ctx, tab);
     }
   }
-  std::lock_guard<std::mutex> lk(it->second->mu);
-  it->second->env = std::move(m);
+  std::lock_guard<std::mutex> lk(tgt->mu);
+  tgt->env = std::move(m);
   return JS_UNDEFINED;
 }
 JSValue js_close(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -949,6 +1037,7 @@ bool pump_plugin(JSContext* ctx) {
     auto pd = it->second;
     S.pending.erase(it);
     if (o.ok && o.is_open && !o.real.empty() && o.real != o.plugin) {  // adopted id: rekey, or reject a duplicate
+      std::lock_guard<std::mutex> rlk(S.mu);
       if (S.plugs.count(o.real)) { o.ok = false; o.text = "duplicate plugin id '" + o.real + "'"; }
       else { auto pl = S.plugs[o.plugin]; S.plugs.erase(o.plugin); S.plugs[o.real] = pl; }
     }
