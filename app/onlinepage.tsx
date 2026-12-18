@@ -1,6 +1,9 @@
 // Online page ("在线"): source dropdown + search box + recommendation categories above the shared songs table (rows = S.onlineRows).
 // Data: plugins.call (search / recommend / getRecommendCategories). Results are cached per (plugin, category|keyword) while the app runs;
 // a generation counter drops responses of a query that was left. Nothing runs while the page is hidden (no timers, no polling).
+// Type "hub" plugins add a homepage: a chip per hub in front of the category chips shows its getHome() sections; clicking an item
+// calls homeAction(action) and executes the returned directive (play / album / video / search / text). A hub search fans out over
+// other plugins; its results tag every item with extra.plugin, used here to build tracks / open albums against the source plugin.
 import * as ui from "drawgui";
 import { render, For, Show } from "drawgui/jsx";
 import { computed, effect, signal, untrack } from "drawgui/reactive";
@@ -58,6 +61,69 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const info = (id: string) => srcs.peek().find((p) => p.id === id);
   const has = (id: string, cap: string) => !!info(id)?.capabilities.includes(cap);
 
+  // --- hub: type "hub" plugins provide the homepage. getHome() returns sections of clickable items; clicking an
+  // item calls homeAction(action), whose result is a directive the host executes. hubMode replaces the recommendation
+  // browsing below with the homepage; the search box then runs the hub's own aggregate search instead. ---
+  const hubs = computed<PluginInfo[]>(() => S.plugins().filter((p) => p.type === "hub" && p.status === "ok" && p.enabled));
+  const hubSel = signal<string>(typeof cfg.onlineHub === "string" ? cfg.onlineHub : "");
+  const hubMode = computed(() => hubSel() !== "" && hubs().some((h) => h.id === hubSel()));
+  interface HomeItem { id: string; title: string; sub: string; tag: string; artwork: string; action: any }
+  interface HomeSection { id: string; title: string; items: HomeItem[] }
+  const home = signal<{ status: "idle" | "loading" | "ok" | "error"; error: string; sections: HomeSection[] }>({ status: "idle", error: "", sections: [] });
+  let homeGen = 0;
+  async function loadHome() {
+    const id = hubSel.peek();
+    if (!id) return;
+    const g = ++homeGen;
+    home.set({ status: "loading", error: "", sections: [] });
+    try {
+      const r: any = await PM.call(id, "getHome");
+      if (g !== homeGen) return;
+      const sections: HomeSection[] = (Array.isArray(r?.sections) ? r.sections : [])
+        .filter((s: any) => s && s.id != null).slice(0, 12)
+        .map((s: any) => ({
+          id: String(s.id), title: String(s.title ?? ""),
+          items: (Array.isArray(s.items) ? s.items : []).filter((x: any) => x && x.id != null).slice(0, 30)
+            .map((x: any) => ({ id: String(x.id), title: String(x.title ?? ""), sub: String(x.sub ?? ""), tag: String(x.tag ?? ""), artwork: String(x.artwork ?? ""), action: x.action ?? null })),
+        }))
+        .filter((s: HomeSection) => s.items.length > 0);
+      home.set({ status: "ok", error: "", sections });
+    } catch (e) { if (g === homeGen) home.set({ status: "error", error: errMsg(e), sections: [] }); }
+  }
+  const homeSections = computed<HomeSection[]>(() => (hubMode() && kw() === "" && home().status === "ok" ? home().sections : []));
+  // flattened section headers + items for the homepage list (uniform row structure, class switched per kind)
+  interface HRow { kind: "sec" | "item"; title: string; sub: string; tag: string; artwork: string; secId: string; itemId: string; action: any }
+  const homeRows = computed<HRow[]>(() => {
+    const out: HRow[] = [];
+    for (const s of homeSections()) {
+      out.push({ kind: "sec", title: s.title, sub: "", tag: "", artwork: "", secId: s.id, itemId: "", action: null });
+      for (const x of s.items) out.push({ kind: "item", title: x.title, sub: x.sub, tag: x.tag, artwork: x.artwork, secId: s.id, itemId: x.id, action: x.action });
+    }
+    return out;
+  });
+  /** execute a homeAction directive returned by the hub */
+  function execDir(d: any) {
+    const id = hubSel.peek();
+    if (!d || typeof d !== "object") return;
+    const pOf = (o: any) => String(o?.plugin ?? id);
+    if (d.play && d.play.song) { P.playOnline([d.play.song], 0, pOf(d.play)); S.set({ view: { kind: "now", arg: null } }); }
+    else if (d.album) { const a = d.album.album ?? d.album; if (okAlbum(a)) openAlbum(pOf(d.album), a); }
+    else if (d.video && d.video.song) {
+      const p = pOf(d.video), s = d.video.song;
+      if (s.albumRef && okAlbum(s.albumRef)) openAlbum(p, s.albumRef);
+      else { P.playOnline([s], 0, p); S.set({ view: { kind: "now", arg: null } }); }
+    }
+    else if (typeof d.search === "string" && d.search.trim()) { const s = d.search.trim(); kw.set(s); if (field) ui.setText(field, s); sync(); }
+    else if (typeof d.text === "string" && d.text.trim()) bulkMsg.set(d.text.trim());
+  }
+  async function hubAct(action: any) {
+    const id = hubSel.peek();
+    if (!id) return;
+    bulkMsg.set("");
+    try { execDir(await PM.call(id, "homeAction", action ?? {})); }
+    catch (e) { bulkMsg.set("首页操作失败：" + errMsg(e)); }
+  }
+
   // --- categories ---
   const leavesOf = (c: CatState): Cat[] => {
     const two = c.list.some((x) => x.children?.length);
@@ -103,7 +169,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const bulkMsg = signal("");
   let bulkBusy = false;
   const stype = signal("song");
-  const types = computed<string[]>(() => { rev(); pid(); srcKey(); const t = info(effPid())?.searchTypes; return t && t.length ? t : ["song"]; });
+  const types = computed<string[]>(() => { rev(); pid(); srcKey(); hubSel(); const t = hubMode() ? hubs().find((h) => h.id === hubSel())?.searchTypes : info(effPid())?.searchTypes; return t && t.length ? t : ["song"]; });
   const stypeEff = computed(() => (types().includes(stype()) ? stype() : types()[0]));
   const depth = computed(() => (rev(), stack.length));
   const topE = computed<Entry | null>(() => (rev(), curEntry()));
@@ -123,6 +189,26 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     for (const x of [base, ...stack]) if (x && x.status === "loading") x.status = "idle"; // in-flight responses are dropped by the generation check
     stack.length = 0;
     bulkMsg.set("");
+    if (hubMode()) {
+      // hub mode: empty query = the hub homepage (loaded here), keyword = the hub's aggregate search
+      const hid = hubSel.peek(), k = kw.peek();
+      let e: Entry | null = null;
+      if (k) {
+        const st = stypeEff.peek(), key = hid + "|s|" + st + "|" + k;
+        e = entries.get(key) ?? null;
+        if (!e) {
+          if (entries.size >= MAX_ENTRIES) entries.delete(entries.keys().next().value as string);
+          e = newEntry(key, hid, st);
+          entries.set(key, e);
+        }
+      }
+      base = e;
+      setCur();
+      publish();
+      if (e) { if (!e.loaded && e.status === "idle") void loadMore(e); }
+      else void loadHome();
+      return;
+    }
     const id = cat.peek() === "lyrics" ? "" : effPid(); // lyrics plugins have no browsable list: that category only describes them
     let e: Entry | null = null;
     if (id && has(id, "getSources") && subsOf(id) === undefined) void loadSubs(id); // sync() runs again when they arrive
@@ -182,12 +268,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         const id = String(s.id);
         if (e.seen.has(id) || e.tracks.length >= e.cap) continue;
         e.seen.add(id);
-        e.tracks.push(onlineTrack(e.pid, s));
+        e.tracks.push(onlineTrack(String(s.extra?.plugin ?? e.pid), s)); // hub search results carry extra.plugin: the originating plugin
         added++;
       }
       for (const a of albumsOut) {
         if (!okAlbum(a)) continue;
-        const id = String(a.id);
+        const id = String(a.extra?.plugin ?? e.pid) + ":" + a.id; // plugin-prefixed: the same album id from two sources is two albums
         if (e.seenA.has(id) || e.albums.length >= e.cap) continue;
         e.seenA.add(id);
         e.albums.push(a);
@@ -217,6 +303,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     if (curEntry.peek() === e) publish();
   }
   const retry = () => {
+    if (hubMode() && kw.peek() === "") return void loadHome();
     if (cat.peek() === "lyrics") return void lyricSearch(kw.peek());
     const e = curEntry.peek();
     if (e) { e.status = "idle"; void loadMore(e); return; }
@@ -408,12 +495,14 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     VM.reloadLyrics();
     prev.set({ ...prev.peek(), msg: "已应用到：" + t.title });
   }
-  const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek()) return; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); lyrGen++; lyr.set({ status: "idle", items: [], error: "", pid: "" }); sync(); };
+  const pickCat = (c: "music" | "video" | "lyrics") => { if (c === cat.peek() && !hubMode()) return; hubSel.set(""); cfg.onlineHub = ""; cat.set(c); cfg.onlineCategory = c; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); lyrGen++; lyr.set({ status: "idle", items: [], error: "", pid: "" }); sync(); };
+  const pickHub = (id: string) => { if (id === hubSel.peek()) return void loadHome(); hubSel.set(id); cfg.onlineHub = id; saveConfig(); kw.set(""); if (field) ui.setText(field, ""); lyrGen++; lyr.set({ status: "idle", items: [], error: "", pid: "" }); sync(); };
   const pickSub = (sid: string) => { const id = effPid(); if (!id || sid === effSid(id)) return; const m = { ...subSel.peek(), [id]: sid }; subSel.set(m); cfg.onlineSub = m; saveConfig(); sync(); };
   const pick = (id: string) => { if (id === effPid()) return; pid.set(id); cfg.onlineSource = id; saveConfig(); sync(); };
   const search = () => {
     const text = ui.getText(field).trim();
     kw.set(text);
+    if (hubMode()) return void sync(); // the hub's own search fans out over the other plugins
     if (cat.peek() === "lyrics") return void lyricSearch(text);
     if (text && URL_RE.test(text) && has(effPid(), "resolveUrl")) void tryResolve(text).then((ok) => { if (!ok) sync(); });
     else sync();
@@ -433,6 +522,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const albumsShown = computed(() => (rev(), albumRows().length > 0));
   const phase = computed<string>(() => {
     rev(); curEntry();
+    if (hubMode() && kw() === "") { const s = home().status; return s === "loading" ? "loading" : s === "error" ? "error" : home().sections.length ? "home" : "empty"; }
     if (!srcs().length) return "noplugin";
     if (cat() === "lyrics") { const s = lyr().status; return s === "idle" ? "lyrics" : s === "ok" ? "lyrics-ok" : s; }
     const e = curEntry.peek(), c = cs();
@@ -446,8 +536,9 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
       case "lyrics": return "搜索歌词";
       case "loading": return "加载中…";
       case "error": return "加载失败";
+      case "home": return "";
       case "note": return curEntry()?.note ?? "";
-      case "empty": return kw() === "" && !curEntry() ? "该插件没有推荐内容，请输入关键词搜索" : "没有结果";
+      case "empty": return hubMode() && kw() === "" ? "这个首页没有内容" : kw() === "" && !curEntry() ? "该插件没有推荐内容，请输入关键词搜索" : "没有结果";
       default: return "";
     }
   });
@@ -456,6 +547,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     if (p === "noplugin") return "把" + CAT_NAME[cat()] + "插件（.js）放进插件文件夹并启用，或打开「插件」页查看。";
     if (p === "lyrics") return "输入歌名 / 歌手，搜索当前来源的歌词；点击结果可预览，并可应用到正在播放的歌曲。歌词也会在播放时自动匹配。";
     if (p === "error" && cat() === "lyrics") return lyr().error;
+    if (p === "error" && hubMode() && kw() === "") return home().error;
     if (p === "error") { rev(); return curEntry()?.error || cs()?.error || ""; }
     return "";
   });
@@ -480,6 +572,9 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   interface ARow { row: number; img: ui.Image; ph: ui.Image; name: ui.Text; sub: ui.Text }
   const arows = new Map<number, ARow>();
   let alist!: ui.List;
+  interface HRowState { img: ui.Image; ph: ui.Image; cv: ui.Node; name: ui.Text; sub: ui.Text }
+  const hrows = new Map<number, HRowState>();
+  let hlist!: ui.List;
   const lrows = new Map<number, { name: ui.Text; sub: ui.Text }>();
   const fmtMs = (ms: number) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   const bindAlbum = (i: number, r: ui.Node) => {
@@ -500,6 +595,27 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     CV.bind(st.img, a ? trackFromSong(effPid(), { id: "album:" + String(a.id), title: String(a.title), artwork: a.artwork }) : null, 128, { node: st.ph, video: kindTag(a) === "视频" });
     if (a && i >= albumRows.peek().length - 6) setTimeout(() => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, 0);
   };
+  // homepage rows: section headers (plain row, section-title text, cover hidden) + items (group-row, cover + name/sub)
+  const bindH = (i: number, r: ui.Node) => {
+    let st = hrows.get(r.handle);
+    if (!st) {
+      const row = ui.box(r, { class: "row-box", direction: "row", align: "center", width: "100%", height: 56, gap: 10, padding_l: 10, padding_r: 10 });
+      const cv = ui.box(row, { class: "cover", direction: "column", align: "center", justify: "center", width: 40, height: 40, shrink: 0, overflow: "clip" });
+      const ph = ui.image(cv, { width: 20, height: 20, image_fit: "contain" });
+      const img = ui.image(cv, { width: 40, height: 40, image_fit: "cover", visible: false });
+      const box = ui.box(row, { class: "row-box", direction: "column", justify: "center", grow: 1, shrink: 1, min_width: 0, gap: 2 });
+      hrows.set(r.handle, (st = { img, ph, cv, name: ui.text(box, { class: "group-name", width: "100%" }), sub: ui.text(box, { class: "group-sub", width: "100%" }) }));
+    }
+    const x = homeRows.peek()[i];
+    const sec = !!x && x.kind === "sec";
+    r.set("class", sec ? "" : "group-row");
+    ui.setProp(st.name, "class", sec ? "section-title" : "group-name");
+    ui.setProp(st.sub, "class", "group-sub");
+    ui.setProp(st.cv, "visible", !!x && !sec);
+    st.name.set("text", x ? x.title : "");
+    st.sub.set("text", x && !sec ? [x.tag, x.sub].filter((z) => z !== "").join(" · ") : "");
+    CV.bind(st.img, x && !sec && x.artwork ? trackFromSong(hubSel.peek(), { id: "home:" + x.secId + ":" + x.itemId, title: x.title, artwork: x.artwork }) : null, 128, { node: st.ph });
+  };
 
   const Chip = (p: { label: any; on: () => boolean; onClick: () => void; visible?: () => boolean }) => (
     <button class={() => "chip" + (p.on() ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text={p.label} visible={p.visible} onActivate={p.onClick} />
@@ -510,16 +626,20 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     <>
       <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0}>
         <box class="cat-chips" direction="row" align="center" gap={4} shrink={0} margin_r={4}>
-          <Chip label="音乐" on={() => cat() === "music"} onClick={() => pickCat("music")} />
-          <Chip label="视频" on={() => cat() === "video"} onClick={() => pickCat("video")} />
-          <Chip label="歌词" on={() => cat() === "lyrics"} onClick={() => pickCat("lyrics")} />
+          <For each={hubs} key={(h: PluginInfo) => h.id}>
+            {(h: PluginInfo) => <Chip label={h.name} on={() => hubSel() === h.id} onClick={() => pickHub(h.id)} />}
+          </For>
+          <Chip label="音乐" on={() => !hubMode() && cat() === "music"} onClick={() => pickCat("music")} />
+          <Chip label="视频" on={() => !hubMode() && cat() === "video"} onClick={() => pickCat("video")} />
+          <Chip label="歌词" on={() => !hubMode() && cat() === "lyrics"} onClick={() => pickCat("lyrics")} />
         </box>
         <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" visible={() => srcs().length > 0} ref={(d) => { srcDd = d; }}
           onSelect={(e) => { const p = srcs.peek()[e.key - 1]; if (p) pick(p.id); }} />
         <dropdown class="dg-dropdown source-dd" width={150} height={34} shrink={0} tooltip="站点 / 平台（该插件的子来源）" visible={() => (subs()[effPid()]?.length ?? 0) > 1} ref={(d) => { subDd = d; }}
           onSelect={(e) => { const l = subsOf(effPid()); const x = l?.[e.key - 1]; if (x) pickSub(x.id); }} />
-        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} visible={() => srcs().length > 0} placeholder={() => (cat() === "lyrics" ? "搜索歌词：歌名 歌手" : cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
-        <button class="btn" width={88} height={34} shrink={0} text="搜索" visible={() => srcs().length > 0} onActivate={() => search()} />
+        <text_field class="search" grow={1} shrink={1} min_width={120} height={34} visible={() => srcs().length > 0 || hubMode()} placeholder={() => (hubMode() ? "搜索：Hub 聚合各来源；留空显示首页" : cat() === "lyrics" ? "搜索歌词：歌名 歌手" : cat() === "video" ? "搜索当前来源的视频；留空显示推荐" : "搜索当前来源的歌曲；留空显示推荐；可粘贴链接 / BV 号")} ref={(f) => { field = f; }} onSubmit={() => search()} />
+        <button class="btn" width={88} height={34} shrink={0} text="搜索" visible={() => srcs().length > 0 || hubMode()} onActivate={() => search()} />
+        <button class="btn" width={64} height={34} shrink={0} text="刷新" visible={() => hubMode()} onActivate={() => loadHome()} />
       </box>
       <box direction="row" align="center" gap={6} width="100%" height={36} shrink={0} overflow="clip" visible={() => kw() !== "" && depth() === 0 && types().length > 1}>
         <For each={types} key={(t: string) => t}>
@@ -566,10 +686,14 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
 
   render(() => (
     <>
+      <list class="group-list" width="100%" grow={1} shrink={1} min_height={0} rowHeight={56} ref={(l) => { hlist = l; }}
+        visible={() => shown() && homeRows().length > 0}
+        provider={{ count: () => homeRows().length, key: (i: number) => i + 1, bind: bindH }}
+        onSelect={(e) => { const x = homeRows.peek()[e.index]; if (x && x.kind === "item") void hubAct(x.action); }} />
       <list class="group-list" width="100%" grow={1} shrink={1} min_height={0} rowHeight={56} ref={(l) => { alist = l; }}
         visible={() => shown() && albumsShown()}
         provider={{ count: () => albumRows().length, key: (i: number) => i + 1, bind: bindAlbum }}
-        onSelect={(e) => { const a = albumRows.peek()[e.index]; if (a) openAlbum(effPid(), a); }} />
+        onSelect={(e) => { const a = albumRows.peek()[e.index]; if (a) openAlbum(String(a.extra?.plugin ?? (hubMode() ? hubSel.peek() : effPid())), a); }} />
       <list class="group-list" width="100%" grow={1} shrink={1} min_height={0} rowHeight={56} ref={(l) => { lyrList = l; }}
         visible={() => shown() && cat() === "lyrics" && lyr().items.length > 0}
         provider={{
@@ -600,12 +724,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         </box>
       </popup>
       <box direction="row" align="center" width="100%" height={30} shrink={0} gap={10} padding_l={4}
-        visible={() => shown() && hasItems() && footer() !== ""}>
-        <text class="scan-status" shrink={1} min_width={0} text_overflow="ellipsis" text={footer} />
+        visible={() => shown() && (hasItems() || bulkMsg() !== "") && (footer() !== "" || (hubMode() && bulkMsg() !== ""))}>
+        <text class="scan-status" shrink={1} min_width={0} text_overflow="ellipsis" text={() => (hubMode() && bulkMsg() !== "" ? bulkMsg() : footer())} />
         <button class="btn" width={64} height={26} shrink={0} text="重试" visible={() => phase() === "moreerr"} onActivate={() => retry()} />
       </box>
       <box direction="column" width="100%" grow={1} shrink={1} min_height={0} align="center" justify="center" gap={10}
-        visible={() => shown() && !hasItems()}>
+        visible={() => shown() && !hasItems() && homeSections().length === 0}>
         <text class="section-title" text={bigTitle} />
         <text class="page-sub" width={440} wrap_text height={subH} text_align="center" visible={() => bigSub() !== ""} text={bigSub} />
         <button class="btn" width={112} height={34} text="重试" visible={() => phase() === "error"} onActivate={() => retry()} />
@@ -616,6 +740,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
 
   // album list refresh + header cover follow the current entry
   effect(() => { albumRows(); untrack(() => alist?.call("refresh")); });
+  effect(() => { homeRows(); untrack(() => hlist?.call("refresh")); });
   effect(() => { lyr(); untrack(() => lyrList?.call("refresh")); });
   // source dropdown: items follow the enabled music plugins (key = index + 1), selection follows the effective plugin
   effect(() => {
@@ -634,8 +759,19 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   // the page follows visibility and the plugin set; hidden = nothing is loaded
   effect(() => {
     const on = shown();
-    srcKey();
-    untrack(() => { if (on) sync(); else gen++; });
+    srcKey(); hubs();
+    untrack(() => { if (on) sync(); else { gen++; homeGen++; } });
+  });
+  // first launch with a hub present (no stored choice yet): open its homepage; a stored hub that is gone falls back to normal browsing
+  effect(() => {
+    const on = shown();
+    hubs();
+    untrack(() => {
+      if (!on || !hubs().length) return;
+      const cur = hubSel.peek();
+      if (cur !== "") { if (!hubs().some((h) => h.id === cur)) hubSel.set(""); return; }
+      if (cfg.onlineHub === undefined) pickHub(hubs()[0].id);
+    });
   });
   return { sync, retry, search, pick, pickGroup, pickLeaf, more, back, openAlbum, openVideo, nearEnd: () => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, entries, curEntry, phase, field: () => field };
 }

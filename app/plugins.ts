@@ -53,7 +53,7 @@ function log(id: string, level: string, text: string) {
 }
 native.onLog((id, level, text) => log(id, level, text));
 
-const TYPE_ORDER: Record<string, number> = { music: 0, video: 1, lyrics: 2 };
+const TYPE_ORDER: Record<string, number> = { music: 0, video: 1, lyrics: 2, hub: 3 };
 const publish = () => { const l = [...ents.values()].sort((a, b) => (TYPE_ORDER[a.info.type] ?? 9) - (TYPE_ORDER[b.info.type] ?? 9) || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)).map((e) => e.info); plugins.set(l); dbg("plugins: " + l.map((p) => p.id + (p.status !== "ok" ? "(" + p.status + ")" : p.enabled ? "+" : "-")).join(" ")); };
 const errInfo = (file: string, msg: string): PluginInfo => ({
   id: baseName(file).replace(/\.js$/, ""), name: baseName(file), version: "", author: "", type: "music", file, origin: originOf(file), enabled: false,

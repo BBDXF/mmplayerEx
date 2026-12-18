@@ -14,7 +14,7 @@ import type { PluginInfo } from "./model.js";
 const SLOTS = 8, LOG_MAX = 200, ROW = 56, LOG_ROW = 20;
 const two = (n: number) => (n < 10 ? "0" : "") + n;
 const clock = (t: number) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
-const TYPE: Record<string, string> = { music: "音乐", video: "视频", lyrics: "歌词" };
+const TYPE: Record<string, string> = { music: "音乐", video: "视频", lyrics: "歌词", hub: "首页" };
 
 // official plugin repository (mmplayer-ex branch): plugins/<type>-<name>.js -> id mm.<type>.<name>
 const REPO_API = "https://api.github.com/repos/BBDXF/mmplayer-plugins/contents/plugins?ref=mmplayer-ex";
