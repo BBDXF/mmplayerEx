@@ -34,7 +34,7 @@ const COLUMNS = () => {
 interface Cell { cv?: ui.Node; m?: string; row: number; col: number; img?: ui.Image; ph?: ui.Image; text?: ui.Text; add?: ui.Button; up?: ui.Button; down?: ui.Button; rm?: ui.Button; more?: ui.Button }
 
 /** hooks: addTo(tracks, anchorNode) opens the "add to playlist" menu; nearEnd() = a row near the end of the online list was bound (load the next page); note(text) = status line. */
-export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }: { info?: (t: Track) => void; addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void }) {
+export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info, openVideo }: { info?: (t: Track) => void; addTo: (tracks: Track[], anchor: ui.Node) => void; nearEnd?: () => void; note?: (s: string) => void; more?: (t: Track, anchor: ui.Node) => void; openVideo?: (t: Track) => void }) {
   let selectedRow = -1;
   let binds = 0; // provider cell calls
   const rows = () => VM.rows.peek();
@@ -134,7 +134,13 @@ export function create(parent: ui.NodeLike, { addTo, nearEnd, note, more, info }
         const r = rows();
         if (!r[e.index]) return;
         if (VM.source.peek().mode === "queue") P.jumpTo(VM.srcIndex(e.index));
-        else if (VM.source.peek().mode === "online") { const t = r[e.index]; P.playOnline(r.map((x) => x.online!.song), e.index, t.online!.plugin); }
+        else if (VM.source.peek().mode === "online") {
+          const t = r[e.index];
+          // an online video series opens its detail page (lines + episodes at once) instead of playing
+          // blind; single videos / live channels still play on activation (right-click 播放 always plays directly)
+          if (openVideo && isVideoTrack(t) && t.online?.song?.albumRef) openVideo(t);
+          else P.playOnline(r.map((x) => x.online!.song), e.index, t.online!.plugin);
+        }
         else P.playList(r, e.index);
         // starting a track means "now playing": jump to that page (the video overlay only
         // opens while it is current, and an audio track has nowhere else to show itself)

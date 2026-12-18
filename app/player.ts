@@ -274,6 +274,9 @@ export function setLine(t: Track, id: string) {
     startOnline(t, pl.pos, g);
   }
 }
+/** preset the line of items that are not playing yet (no reload): the online video detail page picks the
+ *  line before the episode queue is built; startOnline reads lineSel by track path when each item starts */
+export function preselectLine(path: string, id: string) { lineSel.set(path, id); }
 /** the current line failed: ask the plugin for its lines and start the next untried one; false = this plugin has no lines (caller fails the item) */
 function nextLine(t: Track, why: string): boolean {
   if (!canLines(t)) return false;

@@ -24,6 +24,7 @@ interface Entry {
   key: string; pid: string; sid: string; page: number; hasMore: boolean; status: "idle" | "loading" | "error"; error: string; loaded: boolean; note: string;
   seen: Set<string>; tracks: Track[]; albums: any[]; seenA: Set<string>; pane: "" | "songs" | "albums"; stype: string;
   album?: any; cap: number; truncated: boolean; pending?: Promise<void>;
+  lines?: { id: string; label: string }[]; line?: string; // video detail: getLines of the first episode + the picked line
 }
 const newEntry = (key: string, pid: string, stype = "song", album?: any, sid = ""): Entry => ({ key, pid, sid, page: 1, hasMore: true, status: "idle", error: "", loaded: false, note: "", seen: new Set(), tracks: [], albums: [], seenA: new Set(), pane: "", stype, album, cap: album ? CAP_ALBUM : CAP, truncated: false });
 const cnt = (e: Entry | null | undefined) => (e ? e.tracks.length + e.albums.length : 0);
@@ -192,6 +193,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         e.albums.push(a);
         added++;
       }
+      if (e.line) for (const t of e.tracks) P.preselectLine(t.path, e.line); // the picked line applies to every episode, later pages included
       e.page++;
       const more = !!r?.hasMore && added > 0;
       e.truncated = more && cnt(e) >= e.cap;
@@ -199,6 +201,14 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
       e.loaded = true;
       e.status = "idle";
       if (!e.pane || (e.pane === "songs" && !e.tracks.length && e.albums.length)) e.pane = e.tracks.length ? "songs" : "albums";
+      // video detail: fetch the lines once from the first episode (chips above the episode list;
+      // spec v3 getLines -- the plugin returns them preferred-first). Empty result = no line menu.
+      if (e.album && e.lines === undefined && e.page === 2 && songsOut.length && S.plugins().find((p) => p.id === e.pid)?.capabilities.includes("getLines")) {
+        PM.call(e.pid, "getLines", songsOut[0]).then((ls: any) => {
+          const arr = (Array.isArray(ls) ? ls : []).filter((l: any) => l && l.id != null).map((l: any) => ({ id: String(l.id), label: String(l.label ?? l.id) }));
+          if (entries.get(e.key) === e) { e.lines = arr; rev.update((v) => v + 1); if (curEntry.peek() === e) publish(); }
+        }, () => { if (entries.get(e.key) === e) e.lines = []; });
+      }
     } catch (err) {
       if (g !== gen) return;
       e.status = "error";
@@ -233,6 +243,25 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     publish();
     const e = curEntry.peek();
     if (e && !e.loaded && e.status === "idle") void loadMore(e);
+  }
+  /** online-table activation of a video row: a series (albumRef) opens the detail page -- lines +
+   *  episodes at once, pick one and play; a single video / live channel plays directly. The
+   *  right-click 播放 still plays a series row blind (preferred line, first episode). */
+  function openVideo(t: Track) {
+    const o = t.online;
+    if (!o) return;
+    if (o.song?.albumRef && okAlbum(o.song.albumRef)) openAlbum(o.plugin, o.song.albumRef);
+    else { P.playOnline([o.song], 0, o.plugin); S.set({ view: { kind: "now", arg: null } }); }
+  }
+  // --- video detail: line chips (getLines of the first episode; the pick is preset on every episode) ---
+  const lineChips = computed<{ id: string; label: string }[]>(() => (rev(), curEntry()?.lines ?? []));
+  function pickLine(id: string) {
+    const e = curEntry.peek();
+    if (!e || e.line === id) return;
+    e.line = id;
+    for (const t of e.tracks) { if (P.current() === t) P.setLine(t, id); else P.preselectLine(t.path, id); }
+    rev.update((v) => v + 1);
+    publish();
   }
   /** read every remaining page of a detail (cap CAP_ALBUM); null = failed / left the page */
   async function loadAll(e: Entry): Promise<boolean> {
@@ -475,13 +504,16 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const Chip = (p: { label: any; on: () => boolean; onClick: () => void; visible?: () => boolean }) => (
     <button class={() => "chip" + (p.on() ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text={p.label} visible={p.visible} onActivate={p.onClick} />
   );
-  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown, catDd!: ui.Dropdown, subDd!: ui.Dropdown;
+  let hdrImg: ui.Image | undefined, srcDd!: ui.Dropdown, subDd!: ui.Dropdown;
 
   render(() => (
     <>
       <box direction="row" align="center" width="100%" height={46} gap={8} shrink={0}>
-        <dropdown class="dg-dropdown cat-dd" width={88} height={34} shrink={0} tooltip="分类" ref={(d) => { catDd = d; }}
-          onSelect={(e) => pickCat(e.key === 2 ? "video" : e.key === 3 ? "lyrics" : "music")} />
+        <box class="cat-chips" direction="row" align="center" gap={4} shrink={0} margin_r={4}>
+          <Chip label="音乐" on={() => cat() === "music"} onClick={() => pickCat("music")} />
+          <Chip label="视频" on={() => cat() === "video"} onClick={() => pickCat("video")} />
+          <Chip label="歌词" on={() => cat() === "lyrics"} onClick={() => pickCat("lyrics")} />
+        </box>
         <dropdown class="dg-dropdown source-dd" width={176} height={34} shrink={0} tooltip="来源（插件）" visible={() => srcs().length > 0} ref={(d) => { srcDd = d; }}
           onSelect={(e) => { const p = srcs.peek()[e.key - 1]; if (p) pick(p.id); }} />
         <dropdown class="dg-dropdown source-dd" width={150} height={34} shrink={0} tooltip="站点 / 平台（该插件的子来源）" visible={() => (subs()[effPid()]?.length ?? 0) > 1} ref={(d) => { subDd = d; }}
@@ -517,6 +549,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
         <button class="btn" width={96} height={34} shrink={0} text="播放全部" visible={() => (rev(), (topE()?.tracks.length ?? 0) > 0 || !!topE()?.hasMore)} onActivate={() => void bulk("play")} />
         <button class="btn" width={132} height={34} shrink={0} text="添加全部到队列" visible={() => (rev(), (topE()?.tracks.length ?? 0) > 0 || !!topE()?.hasMore)} onActivate={() => void bulk("queue")} />
         <button class="btn" width={132} height={34} shrink={0} text="添加全部到歌单" visible={() => (rev(), (topE()?.tracks.length ?? 0) > 0 || !!topE()?.hasMore)} ref={(b) => { addAllBtn = b; }} onActivate={() => void bulk("list")} />
+      </box>
+      <box direction="row" align="center" gap={6} width="100%" height={32} shrink={0} overflow="clip" visible={() => (rev(), depth() > 0 && lineChips().length > 0)}>
+        <text class="page-sub" shrink={0} text="线路" />
+        <For each={lineChips} key={(l: { id: string; label: string }) => l.id}>
+          {(l: { id: string; label: string }) => <Chip label={l.label} on={() => curEntry()?.line === l.id} onClick={() => pickLine(l.id)} />}
+        </For>
       </box>
       <box direction="row" align="center" gap={6} width="100%" height={36} shrink={0} overflow="clip" visible={() => (rev(), (topE()?.tracks.length ?? 0) > 0 && (topE()?.albums.length ?? 0) > 0)}>
         <Chip label={() => "歌曲 (" + (rev(), topE()?.tracks.length ?? 0) + ")"} on={() => (rev(), paneOf(topE()) === "songs")} onClick={() => pickPane("songs")} />
@@ -579,7 +617,6 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   // album list refresh + header cover follow the current entry
   effect(() => { albumRows(); untrack(() => alist?.call("refresh")); });
   effect(() => { lyr(); untrack(() => lyrList?.call("refresh")); });
-  effect(() => { const c = cat(); untrack(() => { catDd.set("items", [[1, "音乐"], [2, "视频"], [3, "歌词"]]); catDd.select(c === "video" ? 2 : c === "lyrics" ? 3 : 1); }); });
   // source dropdown: items follow the enabled music plugins (key = index + 1), selection follows the effective plugin
   effect(() => {
     const l = srcs(), cur = effPid();
@@ -600,5 +637,5 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     srcKey();
     untrack(() => { if (on) sync(); else gen++; });
   });
-  return { sync, retry, search, pick, pickGroup, pickLeaf, more, back, openAlbum, nearEnd: () => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, entries, curEntry, phase, field: () => field };
+  return { sync, retry, search, pick, pickGroup, pickLeaf, more, back, openAlbum, openVideo, nearEnd: () => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, entries, curEntry, phase, field: () => field };
 }
