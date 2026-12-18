@@ -24,6 +24,7 @@
 
 #include "modules.h"
 #include "net_proxy.h"
+#include "plugin_charset.h"
 #include "plugin_crypto.h"
 
 namespace mm {
@@ -494,10 +495,14 @@ JSValue do_http(JSContext* ctx, bool post, int argc, JSValueConst* argv) {
   if (argc > hi) read_headers(ctx, argv[hi], &hdrs);
   bool follow = true;
   long tmo = 12000;
+  std::string req_enc;  // opts.encoding: explicit body charset ('' / "auto" = detect)
   if (argc > hi + 1 && JS_IsObject(argv[hi + 1])) {
     JSValue f = JS_GetPropertyStr(ctx, argv[hi + 1], "followRedirects");
     if (JS_IsBool(f)) follow = JS_ToBool(ctx, f) != 0;
     JS_FreeValue(ctx, f);
+    JSValue enc = JS_GetPropertyStr(ctx, argv[hi + 1], "encoding");
+    if (JS_IsString(enc)) req_enc = tostr(ctx, enc);
+    JS_FreeValue(ctx, enc);
     JSValue t = JS_GetPropertyStr(ctx, argv[hi + 1], "timeoutMs");
     double d;
     if (JS_IsNumber(t) && JS_ToFloat64(ctx, &d, t) == 0) tmo = static_cast<long>(std::max(100.0, std::min(12000.0, d)));
@@ -589,6 +594,12 @@ JSValue do_http(JSContext* ctx, bool post, int argc, JSValueConst* argv) {
     if (r.too_big) return JS_ThrowPlainError(ctx, "http: response larger than 3 MB");
     return JS_ThrowPlainError(ctx, "http: %s%s", diag.c_str(), code == CURLE_OPERATION_TIMEDOUT || code == CURLE_COULDNT_CONNECT ? " (see docs/config.md: proxy)" : "");
   }
+  // Raw bytes -> UTF-8 before they cross into JS (invalid UTF-8 is unrecoverable there); the
+  // response carries the charset actually applied ('' = body already UTF-8 / left unchanged).
+  std::string ct;
+  for (auto& kv : r.headers) if (kv.first == "content-type") { ct = kv.second; break; }
+  std::string decoded = std::move(r.body);
+  std::string applied = mmcharset::decode_body(ct, &decoded, req_enc);
   JSValue o = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, o, "status", JS_NewInt32(ctx, int32_t(status)));
   std::map<std::string, std::string> hm;
@@ -596,7 +607,8 @@ JSValue do_http(JSContext* ctx, bool post, int argc, JSValueConst* argv) {
   JSValue h = JS_NewObject(ctx);
   for (auto& [k, v] : hm) JS_SetPropertyStr(ctx, h, k.c_str(), JS_NewStringLen(ctx, v.data(), v.size()));
   JS_SetPropertyStr(ctx, o, "headers", h);
-  JS_SetPropertyStr(ctx, o, "body", JS_NewStringLen(ctx, r.body.data(), r.body.size()));
+  JS_SetPropertyStr(ctx, o, "encoding", JS_NewString(ctx, applied.c_str()));
+  JS_SetPropertyStr(ctx, o, "body", JS_NewStringLen(ctx, decoded.data(), decoded.size()));
   return o;
 }
 JSValue js_get(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) { return do_http(ctx, false, argc, argv); }
