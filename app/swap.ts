@@ -37,6 +37,20 @@ export async function findCandidates(t: Track, onFound: (c: Cand[]) => void, pen
   const song = cur.song ?? {};
   const live = song.live === true;
   const want = { title: String(song.query ?? song.title ?? t.title), artist: String(song.artist ?? t.artist ?? ""), dur: Number(song.duration) || 0, live, kind };
+  // Search seeds (spec v3.1): the current plugin may offer deterministic keyword variants for the
+  // item (douban title without the season suffix, an alternative name, ...). Tried in order per
+  // source, early exit on the first keyword that yields a candidate; <= 2 extra keywords.
+  const kws = [want.title];
+  if (own && own.capabilities.includes("getSearchSeeds")) {
+    try {
+      const r = await plugins.call<unknown>(cur.plugin, "getSearchSeeds", song);
+      const arr = Array.isArray(r) ? r : Array.isArray((r as { seeds?: unknown[] })?.seeds) ? (r as { seeds: unknown[] }).seeds : [];
+      for (const s of arr) {
+        const v = String(s ?? "").trim();
+        if (v && v !== want.title && kws.indexOf(v) < 0 && kws.length < 3) kws.push(v);
+      }
+    } catch (e) { log("swap: getSearchSeeds failed: " + String((e as Error)?.message ?? e)); }
+  }
   const jobs: { id: string; pname: string; sid?: string; sname: string }[] = [];
   for (const p of S.plugins.peek()) {
     if (p.type !== kind || p.status !== "ok" || !p.enabled || !p.capabilities.includes("search")) continue;
@@ -51,13 +65,16 @@ export async function findCandidates(t: Track, onFound: (c: Cand[]) => void, pen
   const found: Cand[] = [];
   await Promise.all(jobs.map(async (j) => {
     try {
-      const kw = kind === "music" && want.artist ? want.title + " " + want.artist : want.title;
-      const r: any = await plugins.call(j.id, "search", kw, 1, "song", j.sid);
       let best: Cand | null = null;
-      for (const it of Array.isArray(r?.items) ? r.items : []) {
-        if (j.id === cur.plugin && String(it.id) === String(cur.song?.id)) continue; // the item itself
-        const sc = score(want, it);
-        if (sc > 0 && (!best || sc > best.score)) best = { plugin: j.id, pname: j.pname, source: j.sname, song: it, score: sc };
+      for (const kw0 of kws) {
+        const kw = kind === "music" && want.artist ? kw0 + " " + want.artist : kw0;
+        const r: any = await plugins.call(j.id, "search", kw, 1, "song", j.sid);
+        for (const it of Array.isArray(r?.items) ? r.items : []) {
+          if (j.id === cur.plugin && String(it.id) === String(cur.song?.id)) continue; // the item itself
+          const sc = score(want, it);
+          if (sc > 0 && (!best || sc > best.score)) best = { plugin: j.id, pname: j.pname, source: j.sname, song: it, score: sc };
+        }
+        if (best) break; // a keyword found something: this source is done
       }
       if (best && best.score >= (kind === "music" ? 60 : 40)) { found.push(best); found.sort((a, b) => b.score - a.score); onFound(found.slice()); }
     } catch (e) { log("swap: " + j.id + " search failed: " + String((e as Error)?.message ?? e)); }
