@@ -50,6 +50,7 @@ function log(id: string, level: string, text: string) {
   const n = a.length >= 500 ? a.slice(a.length - 499) : a.slice();
   n.push({ t: Date.now(), id, level, text });
   pluginLogs.set(n);
+  if (level === "error") dbg("plugin " + id + ": " + text);
 }
 native.onLog((id, level, text) => log(id, level, text));
 
