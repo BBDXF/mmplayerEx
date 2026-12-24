@@ -185,6 +185,7 @@ struct Plug {
   std::deque<Task> q;
   std::mutex im;                             // guards type/pname/pver (plugin thread writes at open, hub bridge reads from other threads)
   std::string type, pname, pver;             // manifest fields, set when open succeeds
+  std::vector<std::string> caps;             // function names present on plugin (guarded by im), for hub plugins.list()
   bool stop = false;
   std::atomic<bool> stopf{false};
   std::atomic<int64_t> deadline{0};
@@ -684,6 +685,24 @@ bool run_open(Plug* p, const std::string& src, std::string* res) {
   { std::lock_guard lk(p->im); p->type = type; p->pname = name; p->pver = ver; }
   std::string desc = sprop("description");
   if (desc.size() > 1000) return fail("plugin.description must be <= 1000 chars");
+  {  // record capabilities on the Plug (for hub plugins.list()) under im, then build the metadata array
+    std::lock_guard lk(p->im);
+    p->caps.clear();
+    JSPropertyEnum* tab = nullptr; uint32_t n = 0;
+    if (JS_GetOwnPropertyNames(ctx, &tab, &n, pl, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) == 0) {
+      for (uint32_t i = 0; i < n; ++i) {
+        JSValue v = JS_GetProperty(ctx, pl, tab[i].atom);
+        if (JS_IsFunction(ctx, v)) {
+          const char* k = JS_AtomToCString(ctx, tab[i].atom);
+          if (k) p->caps.push_back(k);
+          if (k) JS_FreeCString(ctx, k);
+        }
+        JS_FreeValue(ctx, v);
+        JS_FreeAtom(ctx, tab[i].atom);
+      }
+      js_free(ctx, tab);
+    }
+  }
   JSValue m = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, m, "id", JS_NewString(ctx, id.c_str()));
   JS_SetPropertyStr(ctx, m, "name", JS_NewString(ctx, name.c_str()));
@@ -871,13 +890,18 @@ JSValue js_hub_list(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   for (auto& [id, pl] : snap) {
     if (pl.get() == self) continue;
     std::string ty, nm, vr;
-    { std::lock_guard<std::mutex> lk(pl->im); ty = pl->type; nm = pl->pname; vr = pl->pver; }
+    std::vector<std::string> caps;
+    { std::lock_guard<std::mutex> lk(pl->im); ty = pl->type; nm = pl->pname; vr = pl->pver; caps = pl->caps; }
     if (ty.empty() || ty == "hub") continue;  // still opening, or another hub: not bridgeable
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "id", JS_NewString(ctx, id.c_str()));
     JS_SetPropertyStr(ctx, o, "type", JS_NewString(ctx, ty.c_str()));
     JS_SetPropertyStr(ctx, o, "name", JS_NewString(ctx, nm.c_str()));
     JS_SetPropertyStr(ctx, o, "version", JS_NewString(ctx, vr.c_str()));
+    JSValue capsA = JS_NewArray(ctx);
+    for (uint32_t j = 0; j < caps.size(); ++j) JS_SetPropertyUint32(ctx, capsA, j, JS_NewString(ctx, caps[j].c_str()));
+    JS_SetPropertyStr(ctx, o, "capabilities", capsA);
+    JS_FreeValue(ctx, capsA);
     JS_SetPropertyUint32(ctx, a, i++, o);
     JS_FreeValue(ctx, o);
   }
