@@ -101,26 +101,29 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     }
     return out;
   });
-  /** execute a homeAction directive returned by the hub */
-  function execDir(d: any) {
+  /** execute a homeAction directive returned by the hub; returns false when the directive is unusable (the caller
+   *  shows a message so a broken hub is not silently dead) */
+  function execDir(d: any): boolean {
     const id = hubSel.peek();
-    if (!d || typeof d !== "object") return;
+    if (!d || typeof d !== "object") return false;
     const pOf = (o: any) => String(o?.plugin ?? id);
-    if (d.play && d.play.song) { P.playOnline([d.play.song], 0, pOf(d.play)); S.set({ view: { kind: "now", arg: null } }); }
-    else if (d.album) { const a = d.album.album ?? d.album; if (okAlbum(a)) openAlbum(pOf(d.album), a); }
-    else if (d.video && d.video.song) {
+    if (d.play && d.play.song) { P.playOnline([d.play.song], 0, pOf(d.play)); S.set({ view: { kind: "now", arg: null } }); return true; }
+    if (d.album) { const a = d.album.album ?? d.album; if (okAlbum(a)) { openAlbum(pOf(d.album), a); return true; } return false; }
+    if (d.video && d.video.song) {
       const p = pOf(d.video), s = d.video.song;
       if (s.albumRef && okAlbum(s.albumRef)) openAlbum(p, s.albumRef);
       else { P.playOnline([s], 0, p); S.set({ view: { kind: "now", arg: null } }); }
+      return true;
     }
-    else if (typeof d.search === "string" && d.search.trim()) { const s = d.search.trim(); kw.set(s); if (field) ui.setText(field, s); sync(); }
-    else if (typeof d.text === "string" && d.text.trim()) bulkMsg.set(d.text.trim());
+    if (typeof d.search === "string") { const s = d.search.trim(); if (!s) return false; kw.set(s); if (field) ui.setText(field, s); sync(); return true; }
+    if (typeof d.text === "string") { const t = d.text.trim(); if (!t) return false; bulkMsg.set(t); return true; }
+    return false;
   }
   async function hubAct(action: any) {
     const id = hubSel.peek();
     if (!id) return;
     bulkMsg.set("");
-    try { execDir(await PM.call(id, "homeAction", action ?? {})); }
+    try { if (!execDir(await PM.call(id, "homeAction", action ?? {}))) bulkMsg.set("首页操作无法识别（该 hub 返回的指令无效）"); }
     catch (e) { bulkMsg.set("首页操作失败：" + errMsg(e)); }
   }
 
@@ -381,12 +384,39 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   }
 
   // --- resolveUrl: a URL / BV / ml / mid: typed into the search box ---
-  async function tryResolve(text: string): Promise<boolean> {
+  /** plugins that may resolve a pasted link in the current mode: the picked source, or (hub mode) every enabled
+   *  plugin of the hub's search category that implements resolveUrl */
+  function resolveCandidates(): string[] {
+    if (hubMode()) {
+      const cat = cfg.onlineCategory === "video" || cfg.onlineCategory === "lyrics" ? cfg.onlineCategory : "music";
+      return S.plugins().filter((p) => p.type === cat && p.status === "ok" && p.enabled && p.capabilities.includes("resolveUrl")).map((p) => p.id);
+    }
     const id = effPid();
-    if (!id || !has(id, "resolveUrl") || !URL_RE.test(text)) return false;
+    return id && has(id, "resolveUrl") ? [id] : [];
+  }
+  async function tryResolve(text: string): Promise<boolean> {
+    const ids = resolveCandidates();
+    if (!ids.length || !URL_RE.test(text)) return false;
     const g = ++gen;
     for (const x of [base, ...stack]) if (x && x.status === "loading") x.status = "idle";
     stack.length = 0;
+    // one plugin knows the link: reuse its entry (still cached across attempts)
+    let id = "", r: any = null;
+    for (const cand of ids) {
+      const k = cand + "@" + effSid(cand) + "|u|" + text;
+      const prev = entries.get(k);
+      if (prev?.loaded) { id = cand; break; }
+    }
+    if (!id) {
+      for (const cand of ids) {
+        try {
+          const res: any = await PM.call(cand, "resolveUrl", text);
+          if (g !== gen) return true;
+          if ((res?.kind === "song" && res.song && res.song.id != null && res.song.id !== "") || (res?.kind === "album" && okAlbum(res.album))) { id = cand; r = res; break; }
+        } catch (err) { /* not this plugin's link: try the next */ }
+      }
+    }
+    if (!id) return false; // not a link any plugin understands: fall back to the normal search
     const key = id + "@" + effSid(id) + "|u|" + text;
     let e = entries.get(key) ?? null;
     if (!e) {
@@ -400,7 +430,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     publish();
     if (e.loaded) return true;
     try {
-      const r: any = await PM.call(id, "resolveUrl", text);
+      if (!r) r = await PM.call(id, "resolveUrl", text);
       if (g !== gen) return true;
       if (r?.kind === "song" && r.song && r.song.id != null && r.song.id !== "") { e.tracks.push(onlineTrack(id, r.song)); e.pane = "songs"; }
       else if (r?.kind === "album" && okAlbum(r.album)) { e.status = "idle"; e.loaded = true; publish(); openAlbum(id, r.album); return true; }
@@ -502,7 +532,12 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
   const search = () => {
     const text = ui.getText(field).trim();
     kw.set(text);
-    if (hubMode()) return void sync(); // the hub's own search fans out over the other plugins
+    if (hubMode()) {
+      // a pasted link / BV / ml id: let the source plugins of the hub's categories try resolveUrl first (the hub itself
+      // has no resolveUrl); a non-link or an unrecognised link falls through to the hub's aggregate search
+      if (text && URL_RE.test(text)) { void tryResolve(text).then((ok) => { if (!ok) sync(); }); return; }
+      return void sync(); // the hub's own search fans out over the other plugins
+    }
     if (cat.peek() === "lyrics") return void lyricSearch(text);
     if (text && URL_RE.test(text) && has(effPid(), "resolveUrl")) void tryResolve(text).then((ok) => { if (!ok) sync(); });
     else sync();
@@ -592,7 +627,7 @@ export function create(n: any, hooks: { addTo: (tracks: Track[], anchor: ui.Node
     r.set("class", "group-row");
     st.name.set("text", a ? String(a.title) : "");
     st.sub.set("text", a ? [kindTag(a), a.artist, a.count ? `${a.count} 首` : ""].filter((x) => x != null && String(x).trim() !== "").map(String).join(" · ") : "");
-    CV.bind(st.img, a ? trackFromSong(effPid(), { id: "album:" + String(a.id), title: String(a.title), artwork: a.artwork }) : null, 128, { node: st.ph, video: kindTag(a) === "视频" });
+    CV.bind(st.img, a ? trackFromSong(String(a.extra?.plugin ?? (hubMode() ? hubSel.peek() : effPid())), { id: "album:" + String(a.id), title: String(a.title), artwork: a.artwork }) : null, 128, { node: st.ph, video: kindTag(a) === "视频" });
     if (a && i >= albumRows.peek().length - 6) setTimeout(() => { const e = curEntry.peek(); if (e && shown()) void loadMore(e); }, 0);
   };
   // homepage rows: section headers (plain row, section-title text, cover hidden) + items (group-row, cover + name/sub)
