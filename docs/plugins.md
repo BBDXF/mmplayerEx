@@ -22,7 +22,7 @@ var plugin = {
 ```
 
 Rules: `id` matches `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`; `name` 1..100 chars; `version` 1..40;
-`type` is `music`, `video` or `lyrics` (`video` plugins use the same `search` / `recommend` / `getMediaSource` calls as `music`; the host lists them under the 视频 category of the online page). The complete plugin spec (audio / video / lyrics: manifest, item and result shapes, the `getMediaSource` return value, demos) is maintained with the plugin repository: https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md (examples: https://github.com/BBDXF/mmplayer-plugins/tree/main/examples; Settings -> About links to both). `description` is optional (<= 1000 chars): a one-paragraph note on
+`type` is `music`, `video`, `lyrics` or `hub` (`video` plugins use the same `search` / `recommend` / `getMediaSource` calls as `music`; the host lists them under the 视频 category of the online page). The complete plugin spec (audio / video / lyrics / hub: manifest, item and result shapes, the `getMediaSource` return value, demos) is maintained with the plugin repository: https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md (examples: https://github.com/BBDXF/mmplayer-plugins/tree/main/examples; Settings -> About links to both). `description` is optional (<= 1000 chars): a one-paragraph note on
 what the source is and how to configure it (cookies, `serverUrl`, ...), shown in the detail pane.
 `capabilities` = the functions that really exist on `plugin`.
 All functions are synchronous (a returned thenable is an error); results must be JSON-serialisable (max 3 MB).
@@ -86,10 +86,10 @@ Broken plugins stay in the list (`status: 'error'` + message); for duplicate ids
 `plugin.open(null, source, opts)` takes the id from the script itself. State: `plugins.json` in the config dir
 (`{disabled: [ids], env: {id: {key: value}}}`); disabled plugins are closed (no thread). Store signals: `plugins`, `pluginLogs`.
 API: `setEnabled`, `setEnv` / `getEnv` (calls `plugin.onConfigChanged(key)` if defined), `remove`, `importFile`,
-`installText` / `importFromUrl` (install from a URL or pasted source), `call<T>(id, fn, ...args)`, `enabledOf(type)`. Examples: `examples/plugins/example-music.js`, `example-lyrics.js` (plugins whose id starts with `example.` start **disabled**; switch them on in the plugin page, the choice is kept in `plugins.json` as `enabled`)
+`installText` / `importFromUrl` (install from a URL or pasted source), `call<T>(id, fn, ...args)`, `enabledOf(type)` (include `"hub"`). Examples: `examples/plugins/example-music.js`, `example-lyrics.js` (plugins whose id starts with `example.` start **disabled**; switch them on in the plugin page, the choice is kept in `plugins.json` as `enabled`)
 (copy them into the plugin directory).
 
-Plugin ids live in one typed namespace: `mm.music.<name>` for music sources, `mm.video.<name>` for video sources, `mm.lyrics.<name>` for lyrics plugins (examples keep `example.*`). Plugins installed under older ids (`builtin.*`, `dev.*`, `mm.<name>`) are migrated automatically on first start: the script file is renamed and its `id` rewritten, the saved settings (`plugins.json` env / enabled / disabled, `plugin-storage`), the `online:<id>:<songId>` keys in playlists / queue and `onlineSource` follow.
+Plugin ids live in one typed namespace: `mm.music.<name>` for music sources, `mm.video.<name>` for video sources, `mm.lyrics.<name>` for lyrics plugins, `mm.live.<name>` for hub plugins (which provide the Online page homepage / aggregate search; examples keep `example.*`). Plugins installed under older ids (`builtin.*`, `dev.*`, `mm.<name>`) are migrated automatically on first start: the script file is renamed and its `id` rewritten, the saved settings (`plugins.json` env / enabled / disabled, `plugin-storage`), the `online:<id>:<songId>` keys in playlists / queue and `onlineSource` follow.
 
 ## Plugin page
 
@@ -98,15 +98,15 @@ panel: metadata, the `description` paragraph, capabilities, the load error, a co
 the plugin's last 200 log lines (clear button) and delete (confirm dialog). Toolbar: rescan, open the plugin folder
 (`sys.openPath`: xdg-open / ShellExecute / open) and the folder path; dropping a `.js` file on the window while the page is
 visible imports it (`importFile`). The folder watch (`setWatching`) runs only while the page is visible.
-Known gap: drawgui's text_field has no password masking, so `secret` variables are shown as plain text.
+`userVariables` entries with `secret: true` use drawgui's `mask_char` (bullet masking); drawgui still has no full password-input widget.
 
 ## Official plugin repository
 
 The Plugins page has a button **官方插件仓库** that lists `https://github.com/BBDXF/mmplayer-plugins` (branch `mmplayer-ex`,
-folder `plugins/`) through the GitHub contents API and installs a clicked file like a URL install. Ids follow the typed namespace
-`mm.music.<name>` / `mm.video.<name>` / `mm.lyrics.<name>` (`music-x.js`, `video-x.js`, `lyrics-x.js`).
+folder `plugins/` on branch `main`) through the GitHub contents API and installs a clicked file like a URL install. Ids follow the typed namespace
+`mm.music.<name>` / `mm.video.<name>` / `mm.lyrics.<name>` / `mm.live.<name>` (`music-x.js`, `video-x.js`, `lyrics-x.js`, `live-x.js`).
 Older ids (`builtin.*`, `dev.*`, `mm.<name>`) are migrated to that namespace on start (`app/pluginmigrate.ts`). The plugin list is
-ordered music, video, lyrics. Not supported yet: the `login` (webview cookie login) and `getUserInfo` manifest entries.
+ordered music, video, lyrics, hub. Not supported yet: the `login` (webview cookie login) and `getUserInfo` manifest entries.
 
 ## Install from a URL or pasted source
 

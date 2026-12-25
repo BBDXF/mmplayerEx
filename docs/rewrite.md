@@ -1,7 +1,7 @@
 # mmplayer 架构（当前状态）
 
 ## 技术栈
-- TypeScript + JSX，运行在 drawgui（v0.4.0）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
+- TypeScript + JSX，运行在 drawgui（v0.6.5，ABI 0.46）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
 - 状态集中在 `app/store.ts` 的 signal store；数据层不依赖 UI；派生状态放 `vm.ts`；视图为 `.tsx`，用响应式 props 绑定 signal。
 - 播放用 libmpv，原生模块（mpv/http/media）在 `src/`。
 
@@ -39,8 +39,18 @@
 - `online.ts` 在线歌曲：`trackFromSong` / `onlineTrack`（按 key 去重的注册表）/ `isOnline` / 持久化 side map 的读写。
 - `plugins.ts` 插件管理数据层（扫描 / 热重载 / 启用 / 配置 / 日志，见 docs/plugins.md）。
 - `pluginsview.tsx` 插件页（“插件”）：列表 + 启用开关、详情、按 userVariables 生成的配置表单、日志、删除（确认）、重新扫描 / 打开文件夹 / 拖入 .js 导入；仅在页面可见时监视目录。
-- `onlinepage.tsx` 在线页（“在线”，含专辑/歌单/详情）：分类下拉（音乐 / 视频 / 歌词）、来源下拉（该类型的插件）、搜索框（回车 / 按钮；只查所选来源；歌词分类搜索歌词插件并预览 / 应用）、推荐分类 chip（支持两级）；结果（歌曲 → `store.onlineRows`；专辑/歌单 → 封面列表；详情页用导航栈 + `getAlbumInfo`，`resolveUrl`，音质菜单见 plugins.md）写入，由 `songs.tsx` 的虚拟化表格显示（vm 的 `online` 模式：双击 = `playOnline`，行内按钮 = 加入歌单 / 加入队列 / 下一首播放）；按 (插件, 分类|关键词) 缓存，代数计数丢弃过期响应，滚动到末尾自动翻页（去重，最多 1000 首）；页面隐藏时不做任何事。
+- `onlinepage.tsx` 在线页（“在线”，含首页 / 专辑 / 歌单 / 视频详情）：顶部 hub chip（每个已启用的 `hub` 插件一个，含 `getHome()` 首页区块，点击条目执行 `homeAction` 返回的 `play / album / video / search / text` 指令）+ 分类 chip（音乐 / 视频 / 歌词）、来源下拉（该类型的插件）、搜索框（回车 / 按钮；hub 模式走 hub 聚合搜索，普通模式只查所选来源；歌词分类搜索歌词插件并预览 / 应用；可粘贴链接 / BV 号经 `resolveUrl` 解析）；结果（歌曲 → `store.onlineRows`，专辑/歌单/视频详情 → 封面列表或详情页用导航栈 + `getAlbumInfo` / `resolveUrl` / 音质菜单见 plugins.md）写入，由 `songs.tsx` 的虚拟化表格显示（vm 的 `online` 模式：双击 = `playOnline`，行内按钮 = 加入歌单 / 加入队列 / 下一首播放）；按 (插件, 分类|关键词) 缓存，代数计数丢弃过期响应，滚动到末尾自动翻页（去重，最多 1000 首）；页面隐藏时不做任何事。
 - `settings.tsx` 设置页：库文件夹、外观（明暗切换 + 主题 = 目录/zip（theme.json + user.css）：fluent2 为 drawgui 内置，material3 / ant / shadcn 在 `themes/` 随包提供，另可放用户主题，见 docs/theming.md；存 `cfg.theme`）。
+- `about.ts` “关于”与诊断报告数据层（组件版本、`复制诊断信息`）。
+- `lyricsrc.ts` 插件歌词（缓存、并行 `searchLyrics`、宿主打分、`getLyricById`、`getLyric`）。
+- `lyricmatch.tsx` 手动匹配歌词弹窗面板。
+- `pluginmigrate.ts` 启动时一次性迁移旧插件 id。
+- `quality.ts` 正在播放项的音质 / 线路（换源）选择弹窗。
+- `swap.ts` 换源（按名称在其他插件/来源中找同一条目并切换）。
+- `search.ts` 本地搜索匹配器（拼音、首字母、模糊）。
+- `themes.ts` 主题加载与层级（theme.json + user.css）。
+- `tray.ts` 系统托盘与关闭到托盘（ABI ≥ 0.42）。
+- `iconpx.ts` / `pinyin-data.ts` / `version.ts` 生成数据（窗口图标、拼音表、版本号）。
 - `types/` drawgui 类型声明。
 
 ## 开发流程

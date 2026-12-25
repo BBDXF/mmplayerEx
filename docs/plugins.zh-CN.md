@@ -21,7 +21,7 @@ var plugin = {
 ```
 
 规则：`id` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`；`name` 1..100 字符；`version` 1..40；
-`type` 为 `music`、`video` 或 `lyrics`（`video` 插件与 `music` 使用相同的 `search` / `recommend` / `getMediaSource` 调用，宿主把它列在在线页的“视频”分类下）。完整的插件规范（音频 / 视频 / 歌词：清单、条目与结果结构、`getMediaSource` 返回值、demo）随插件仓库维护：https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md（示例：https://github.com/BBDXF/mmplayer-plugins/tree/main/examples；设置 → 关于页有这两个链接）。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
+`type` 为 `music`、`video`、`lyrics` 或 `hub`（`video` 插件与 `music` 使用相同的 `search` / `recommend` / `getMediaSource` 调用，宿主把它列在在线页的“视频”分类下）。完整的插件规范（音频 / 视频 / 歌词 / hub：清单、条目与结果结构、`getMediaSource` 返回值、demo）随插件仓库维护：https://github.com/BBDXF/mmplayer-plugins/blob/main/PLUGIN-SPEC.md（示例：https://github.com/BBDXF/mmplayer-plugins/tree/main/examples；设置 → 关于页有这两个链接）。`description` 可选（<= 1000 字符）：一段说明源码用途与配置方法
 （cookies、`serverUrl` 等），显示在插件详情页。`capabilities` = `plugin` 上实际存在的函数名。
 所有函数同步（返回 thenable 视为错误）；结果须可 JSON 序列化（最大 3 MB）。
 
@@ -86,15 +86,15 @@ mmplayer 不做拼接，如插件在加载时需要它们，请自行把它们�
 
 ## 插件页
 
-侧栏“插件”（`app/pluginsview.tsx`）：左侧列表（按 音乐 → 视频 → 歌词 排序；名称、`vX · 类型`、状态点、启用开关），右侧详情：元数据、简介（`description`）、功能、加载错误、
+侧栏“插件”（`app/pluginsview.tsx`）：左侧列表（按 音乐 → 视频 → 歌词 → 首页 排序；名称、`vX · 类型`、状态点、启用开关），右侧详情：元数据、简介（`description`）、功能、加载错误、
 按 `userVariables` 生成的配置表单（“保存”经 `setEnv` 写入）、该插件最近 200 行日志（可清空）、删除（带确认）。
 工具栏：重新扫描、打开插件文件夹（`sys.openPath`：xdg-open / ShellExecute / open）、显示文件夹路径；页面可见时把 `.js`
 文件拖到窗口即导入（`importFile`）。目录监视（`setWatching`）仅在该页可见时运行。
-已知缺口：drawgui 的 text_field 暂无密码遮罩，`secret` 变量目前明文显示。
+`userVariables` 中 `secret: true` 的项使用 drawgui 的 `mask_char`（圆点遮罩）；drawgui 仍无完整的密码输入控件。
 
 ## 官方插件仓库
 
-插件页有按钮 **官方插件仓库**：通过 GitHub contents 接口列出 `https://github.com/BBDXF/mmplayer-plugins`（分支 `mmplayer-ex`，目录 `plugins/`）里的插件，点击某项即按 URL 安装方式安装。文件名 `<类型>-<名字>.js` 对应 id `mm.<类型>.<名字>`（`music-x.js`、`video-x.js`、`lyrics-x.js`）。尚不支持清单里的 `login`（网页登录取 Cookie）和 `getUserInfo`，需手动把 Cookie 粘贴到插件设置。
+插件页有按钮 **官方插件仓库**：通过 GitHub contents 接口列出 `https://github.com/BBDXF/mmplayer-plugins`（分支 `main`，目录 `plugins/`）里的插件，点击某项即按 URL 安装方式安装。文件名 `<类型>-<名字>.js` 对应 id `mm.<类型>.<名字>`（`music-x.js`、`video-x.js`、`lyrics-x.js`、`live-x.js`）。插件按 音乐 → 视频 → 歌词 → 首页 排序。尚不支持清单里的 `login`（网页登录取 Cookie）和 `getUserInfo`，需手动把 Cookie 粘贴到插件设置。
 
 ## 从 URL 或源码安装
 

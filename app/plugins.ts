@@ -309,6 +309,6 @@ export async function call<T = unknown>(id: string, fn: string, ...args: unknown
 }
 
 /** ids of ok + enabled plugins of a type, file-name order */
-export const enabledOf = (type: "music" | "video" | "lyrics"): string[] =>
+export const enabledOf = (type: "music" | "video" | "lyrics" | "hub"): string[] =>
   plugins.peek().filter((p) => p.type === type && p.status === "ok" && p.enabled).map((p) => p.id);
 

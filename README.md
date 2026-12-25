@@ -1,7 +1,7 @@
 # mmplayer
 
 Portable desktop music + video player: [drawgui](https://github.com/BBDXF/drawgui) UI + QuickJS (JS app logic) + libmpv ([libmmpv](https://github.com/BBDXF/libmmpv)).
-Status: **v1.2.0** — see [docs/plan.md](docs/plan.md).
+Status: **v1.5.0** — see [docs/plan.md](docs/plan.md).
 
 [简体中文](README.zh-CN.md)
 
@@ -14,7 +14,7 @@ License: MIT (see [License](#license)).
 - libmpv playback of audio and local video (the video frame is rendered at the surface's own size, up to 1080p), lyrics (local LRC, embedded, plugins), cover art (embedded / folder). The Now Playing page shows cover + lyrics for audio, the video surface for video, and an idle hint when nothing is playing. Fullscreen (video, and cover + lyrics for audio) hides the app chrome; Esc leaves it.
 - Light/dark mode and themes: Fluent 2 built in, Material 3 / Ant Design / shadcn bundled in `themes/`, plus your own (a folder or zip with `theme.json` + `user.css`; see [docs/theming.md](docs/theming.md)).
 - Queue popup: the player bar has a queue button that opens a scrollable list of the play queue (playing entry highlighted, click to switch) on any page.
-- Plugins: **music, video and lyrics** plugins (andyplayer-compatible format, typed ids `mm.music.* / mm.video.* / mm.lyrics.*`) with a plugin manager page (including an installer for the official plugin repository) and an online page (category 音乐 / 视频 / 歌词 → source → recommendations; search queries the selected source only; lyrics can be searched, previewed and applied to the playing track). The plugin spec and demos live in the [plugin repository](https://github.com/BBDXF/mmplayer-plugins); online video playback in the host is not implemented yet.
+- Plugins: **music, video and lyrics** plugins (andyplayer-compatible format, typed ids `mm.music.* / mm.video.* / mm.lyrics.*`) with a plugin manager page (including an installer for the official plugin repository) and an online page (category 音乐 / 视频 / 歌词 → source → recommendations; search queries the selected source only; lyrics can be searched, previewed and applied to the playing track). The plugin spec and demos live in the [plugin repository](https://github.com/BBDXF/mmplayer-plugins). Online video playback is implemented; **hub** plugins (`mm.live.*` / `type: "hub"`) add a homepage and aggregate search across sources through a one-hop, function-whitelisted bridge.
 - System tray (menu only: show window / play-pause / previous / next / quit; no icon-click action) and an optional "close to tray" switch in Settings (`closeToTray` in `config.json`, default off; playback continues while the window is hidden). Linux needs GTK3 and AppIndicator support in the desktop (stock GNOME needs the AppIndicator extension); without a tray the feature is simply absent. Needs drawgui ≥ ABI 0.44.
 - About section at the bottom of Settings: version, component versions (drawgui, libmpv, FFmpeg), licences, links to the project and to the plugin spec / examples, open the data/licence folder, copy diagnostics (no music paths or tokens).
 - Data directory chosen by `mmplayer.json` (portable by default), remembered state, drag & drop, global shortcuts.

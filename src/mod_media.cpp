@@ -390,7 +390,12 @@ int handle(dbus::Conn*, dbus::Msg* msg, void*) {
     else if (member == "PlayPause") push_cmd("playpause");
     else if (member == "Play") push_cmd("play");
     else if (member == "Stop") push_cmd("stop");
-    else if (member == "OpenUri") {}
+    else if (member == "OpenUri") {
+      // MPRIS OpenUri is not supported (no local/online URI dispatch here); reply with an error so
+      // callers don't wait for a reply that was never sent.
+      send_msg(dbus::api.new_error(msg, "org.freedesktop.DBus.Error.NotSupported", "OpenUri is not supported"));
+      return 0;
+    }
     else if (member == "Seek" || member == "SetPosition") {
       dbus::Iter it;
       int64_t us = 0;

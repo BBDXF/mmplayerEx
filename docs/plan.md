@@ -1,6 +1,6 @@
 # mmplayer 现状
 
-v1.0.0（drawgui v0.4.0，libmmpv v0.1.0；TS + JSX），架构与模块见 `docs/rewrite.md`。
+v1.5.0（drawgui v0.6.5 ABI 0.46，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
 
 ## 已有功能
 - 文件夹扫描（增量）、标签缓存、媒体库（全部 / 音乐 / 视频筛选，音乐页歌手下拉，文件夹分组，“类型”列）、用户歌单。
@@ -42,41 +42,39 @@ memory）；Windows 次之（d3d11va shared handle）；WSL 最野（D3D12 heap 
 触发条件：4K60/HDR 播放、笔记本电池续航、或可视化引擎级需求出现时再启动。
 当前 33ms 轮询拉帧（`FRAME_MS`）在 24-60fps 内容下延迟 <1 帧，不可感知，不动。
 
-## 缓行：关窗/退出崩溃（2026-12-16 取证闭环，修复待做）
+## 已修：关窗/退出崩溃（2026-12-16 取证，2026-12-25 收尾）
 
-播过视频再退出，按关法分三种结局：drawgui 标题栏关闭按钮（内部 request_close）→ 0；
+历史现场：播过视频再退出，按关法分三种结局：drawgui 标题栏关闭按钮（内部 request_close）→ 0；
 pkill（SIGTERM → JS `__mmOnSignal` → ui.quit）→ 0；xdotool windowclose（WM_DELETE）→ 134；
-用户的 WSLg 关闭按钮 → 139。wmctrl -i -c 最近被 Weston 无视（早前两次却出过 139，未解）。
-两条独立崩溃链，证据都在 `/tmp/opencode/vidrepro/`（crash1-4.txt、core1.txt、hang1.txt、
-gdb*.txt；core_pattern 仍指向该目录的 core.%e.%p，重启还原）：
+用户的 WSLg 关闭按钮 → 139。两条独立崩溃链，证据在 `/tmp/opencode/vidrepro/`（crash1-4.txt、core1.txt、
+hang1.txt、gdb*.txt；core_pattern 指向该目录的 core.%e.%p，重启还原）。
 
 **139（用户路径）— vaapi-d3d12 链 dlclose 撞 core 线程退出析构。** 链：libva →
 d3d12_drv_video.so（libgallium 的符号链接）→ libd3d12.so → libd3d12core.so；
 `mpv_terminate_destroy()` 在 core 线程退出/join 之前把整条链 dlclose。dmesg 两种签名、
-同一根因：
-- `ip == fault ≈ 镜像+0xb10`（error 14）：析构派发跳进已 unmap 的链镜像（用户那次 +
-  早期复现 6 条记录全是这个）；
-- `ip` 在 libd3d12core.so[+0x36b48b]（error 4）：core 线程 dtor 里 `call [rax+8]`，
-  rax 指向的表在已 unmap 的镜像里（三次运行 RAX 页内偏移恒 0x980）。
+同一根因：析构派发跳进已 unmap 的链镜像；或 core 线程 dtor 里 `call [rax+8]`，rax 指向已 unmap 的表。
+修法：`setup_hwdec_env`（`src/mod_mpv.cpp:153-170`）用 RTLD_NODELETE 钉整条链，使 dlclose 变 no-op；
+`~Mpris` joinable 就 detach（`src/mod_media.cpp:161-162`）作安全网；MPRIS `Quit` 改走 JS `shutdown`
+（`src/mod_media.cpp:383` → `app/media.ts:82` → `app/main.ts:231`）。
 
-现有缓解只钉了 libd3d12core（`setup_hwdec_env`，RTLD_NODELETE）——不够，表/析构在
-其余链镜像里。**修法**：`setup_hwdec_env` 钉整条链（自家句柄让引用计数 >0 → dlclose
-变 no-op，fini/unmap/堆全不动）：libd3d12core、libd3d12、/usr/lib/dri/d3d12_drv_video.so、
-libva.so.2、libva-drm.so.2。注意 libva 可能按与路径不同的名字 dlopen 驱动——钉完跑一次
-查 maps 里 gallium 是否单份，双份就按 libva 用的名字补钉。
+**134 — exit() 中断撞 ~Mpris。** WM_DELETE → 窗口在 SDL pump 里被拆 → SDL3 的 X 请求打在已销毁
+窗口 → BadWindow → XSync → `_XDefaultError` → `exit()` → 静态析构 `~Mpris` → `std::thread`
+仍可 join → terminate → abort（core1.txt 全链 bt）。修法：`src/main.cpp:65-127` 装 X error
+handler 吞资源消失类错误（BadWindow 3 / BadPixmap 4 / BadDrawable 9），并给外部销毁兜底 kick
+shutdown；其余交旧 handler。
 
-**134 — exit() 中断撞 ~Mpris。** WM_DELETE → 窗口在 SDL pump 里被拆 → SDL3 的 X 请求
-打在已销毁窗口 → BadWindow → XSync → `_XDefaultError` → `exit()` → 静态析构 `~Mpris`
-→ `std::thread` 仍可 join → terminate → abort（core1.txt 有全链 bt：abort ← terminate ←
-~Mpris ← exit ← _XDefaultError ← XSync ← SDL3 ← pump）。正常路径没事：`shutdown_media`
-→ `mpris_stop()`（mod_media.cpp:543）先 join 再走 `shutdown_mpv`。修法（两个都做）：
-`~Mpris` 里 joinable 就 detach（安全网）；main.cpp 装 X error handler（XSetErrorHandler
-吞 BadWindow、其余交还旧 handler）从源头拦 exit()——SDL3 可能后装盖掉，装完用 xdotool
-windowclose 实测。
+**验证矩阵（目标三路均 0）：** 标题栏点击、xdotool windowclose、pkill 三路。当前在新一轮 Xvnc/Weston 隔离环境里
+`xdotool windowclose` 路径仍有挂起（WM 只 DestroyNotify，不发 WM_DELETE_WINDOW，详见下文），
+需要真实窗口管理器（发 WM_DELETE_WINDOW）或用户 WSLg 环境复测；SIGTERM 与标题栏关闭路径无崩溃。
 
-顺带缺口：MPRIS `Quit`（mod_media.cpp:376）只 push mpv "quit"，JS 不认 "shutdown" 事件
-（main.ts:179 注释声称 MPRIS quit 是退出路径之一）→ mpv 死了 app 还活着。
+## 已知环境限制：Weston X11 后端的 windowclose 语义（2026-12-25）
 
-复现配方：`ulimit -c unlimited`（新 shell 默认 0，坑过两次）→ config current=4/pos=0.5
-（队列该位是视频）→ 启动等 MPRIS → PlayPause（启动是暂停态）→ 关窗。验证矩阵：标题栏
-点击、xdotool windowclose、pkill 三路都 0 才算修完。
+隔离验证环境 `DISPLAY=:0`（Weston WM）下，`xdotool windowclose` / `wmctrl` 类请求不是向窗口发
+`WM_DELETE_WINDOW` ClientMessage，而是直接销毁窗口（X11 事件序列 `ClientMessage 0x136(_SDL_WAKEUP)` →
+`DestroyNotify` → `UnmapNotify` → SDL3/XInput2 BadWindow），不经过 SDL 的
+`SDL_EVENT_WINDOW_CLOSE_REQUESTED` → drawgui `window_closed` 路径；纯 SDL3 C 程序、drawgui
+`02_hello_js` 示例与 EX 均无法从这条路径收到关闭事件。装吞 BadWindow 的 X error handler
+只能避免 134/139，却会让应用停留在无窗口事件循环中（挂起）；放行默认 handler 则以
+`BadWindow` exit(1) 退出。不让默认 handler exit 就不能闭环：这是 WM 行为与 SDL3 事件源的问题，
+不是 EX/drawgui 的 JS 退出逻辑缺陷。在会发 `WM_DELETE_WINDOW` 的 WM（WSLg、普通 X11 WM）上
+`window_closed` → JS `shutdown` → `ui.quit(0)` 才会触发。

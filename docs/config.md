@@ -56,6 +56,7 @@ Settings -> About shows the version (CMake `VERSION` plus optional `-DMMPLAYER_V
 | Key | Meaning |
 |---|---|
 | `onlineCategory` | `"music"` (default) \| `"video"` \| `"lyrics"`: the category dropdown of the Online page |
+| `onlineHub` | id of the active `hub` plugin on the Online page (`""` = category mode); a hub shows its `getHome()` homepage and aggregate search |
 | `onlineSource` | id of the selected plugin (kept across categories; falls back to the first enabled plugin of the category) |
 | `onlineQuality` | `{pluginId: qualityId}`: the quality chosen in a row's "more" menu, passed as 2nd argument to `getMediaSource` |
 

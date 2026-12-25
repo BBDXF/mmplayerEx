@@ -3,14 +3,14 @@
 [English](README.md)
 
 便携桌面音乐 + 视频播放器：[drawgui](https://github.com/BBDXF/drawgui) 界面 + QuickJS（JS 应用逻辑）+ libmpv（[libmmpv](https://github.com/BBDXF/libmmpv)）。
-状态：**v1.2.0**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
+状态：**v1.5.0**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
 
 ## 功能
 - 本地**音乐与视频**库：多文件夹、增量扫描、标签/封面/时长缓存；侧栏 全部 / 音乐 / 视频 筛选（音乐页另有歌手下拉）、文件夹分组、歌单；“类型”列标记音频 / 视频（封面位置在真实图片加载前显示默认的音乐 / 视频图标）；行上右键：播放 / 加入歌单 / 详细信息（标签、文件信息，已加载曲目还有编码 / 码率 / 分辨率）；播放队列与四种播放模式；搜索（支持拼音与首字母）。
 - libmpv 播放音频与本地视频（视频帧按画面区域大小渲染，最高 1080p）；歌词（本地 LRC、内嵌、插件）；封面（内嵌 / 文件夹）。“正在播放”页：音频显示封面 + 歌词，视频显示画面，无播放时显示提示页。全屏（视频，以及音频的封面 + 歌词）会隐藏应用界面，Esc 退出。
 - 亮 / 暗模式；主题：Fluent 2 内置，Material 3 / Ant Design / shadcn 放在 `themes/` 目录，也可以自己做（一个含 `theme.json` + `user.css` 的文件夹或 zip，见 [docs/theming.zh-CN.md](docs/theming.zh-CN.md)）。
 - 队列弹窗：播放栏右侧的队列按钮弹出可滚动的播放队列（高亮当前曲目，点击即切换），任何页面都能用。
-- 插件：支持**音乐、视频、歌词**插件（兼容 andyplayer 格式，id 带类型 `mm.music.* / mm.video.* / mm.lyrics.*`），带插件管理页（含官方插件仓库安装）和在线页（分类 音乐 / 视频 / 歌词 → 来源 → 推荐；搜索只查所选来源；歌词可搜索、预览并应用到正在播放的歌曲）。插件规范与 demo 见[插件仓库](https://github.com/BBDXF/mmplayer-plugins)；宿主的在线视频播放尚未实现。
+- 插件：支持**音乐、视频、歌词**插件（兼容 andyplayer 格式，id 带类型 `mm.music.* / mm.video.* / mm.lyrics.*`），带插件管理页（含官方插件仓库安装）和在线页（分类 音乐 / 视频 / 歌词 → 来源 → 推荐；搜索只查所选来源；歌词可搜索、预览并应用到正在播放的歌曲）。插件规范与 demo 见[插件仓库](https://github.com/BBDXF/mmplayer-plugins)。已支持在线视频播放；**hub** 插件（类型 `hub`）提供在线页首页与跨来源聚合搜索，桥接为单跳、函数白名单隔离。
 - 数据目录由 `mmplayer.json` 决定（默认便携）；状态记忆、拖放、全局快捷键。
 - 系统托盘（仅菜单：显示窗口 / 播放-暂停 / 上一首 / 下一首 / 退出，点击图标无动作）与设置页可选的“关闭窗口时最小化到托盘”开关（`config.json` 的 `closeToTray`，默认关闭；窗口隐藏后继续播放）。Linux 需要 GTK3 与桌面环境的 AppIndicator 支持（原版 GNOME 需 AppIndicator 扩展）；没有托盘时该功能不出现。需要 drawgui ≥ ABI 0.44。
 - 设置页底部“关于”：版本、组件版本（drawgui、libmpv、FFmpeg）、许可、项目主页与插件规范 / 示例链接、打开数据/许可证文件夹、复制诊断信息（不含音乐路径与令牌）。

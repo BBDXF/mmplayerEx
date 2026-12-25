@@ -56,6 +56,7 @@ D/cache/                                                标签缓存、歌词、
 | 键 | 含义 |
 |---|---|
 | `onlineCategory` | `"music"`（默认）\| `"video"` \| `"lyrics"`：在线页的分类下拉 |
+| `onlineHub` | 在线页当前选中的 `hub` 插件 id（`""` 为普通分类模式）；hub 显示其 `getHome()` 首页和聚合搜索 |
 | `onlineSource` | 所选插件的 id（跨分类保留；不在当前分类时回退到该分类第一个已启用的插件） |
 | `onlineQuality` | `{pluginId: qualityId}`：行内“更多”菜单选的音质，播放时作为 `getMediaSource` 第 2 参数 |
 
