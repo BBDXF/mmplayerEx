@@ -965,7 +965,9 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
     }
     queue_vid_command("no");  // clean deselect before the free (see queue_vid_command)
     free_render_ctx();  // kills an active VO; usually already down after the deselect
+#ifndef _WIN32
     acquire_gl_native();  // hwdec native display params (see acquire_gl_native)
+#endif
     mpv_opengl_init_params init{gl_proc_address, nullptr};
 #ifndef _WIN32
     mpv_opengl_drm_params_v2 drm{};
