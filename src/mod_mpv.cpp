@@ -43,12 +43,10 @@
 
 
 #include <atomic>
-#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <ctime>
 #include <string>
 #include <vector>
 
@@ -63,12 +61,6 @@
 
 namespace mm {
 namespace {
-
-int64_t probe_ms() {  // TEMP: monotonic ms for probe/mirror ordering
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
 
 struct Api {
   decltype(&mpv_create) create;
@@ -435,7 +427,6 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   for (auto& [k, v] : opts) {
     if (k == "ao") { ao_value = v; continue; }
     const int e = g_api.set_option_string(h, k.c_str(), v.c_str());
-    std::fprintf(stderr, "[mmmpv +%lld] create opt %s=%s -> %d\n", (long long)probe_ms(), k.c_str(), v.c_str(), e);  // TEMP probe
     if (e < 0) {
       g_api.terminate_destroy(h);
       return JS_ThrowInternalError(ctx, "mpv option %s=%s: %s", k.c_str(), v.c_str(), g_api.error_string(e));
@@ -815,7 +806,6 @@ JSValue js_destroy(JSContext*, JSValueConst, int, JSValueConst*) {
 // events are swallowed by pump_mpv's default case. No-ops when idle / no video track.
 void queue_vid_command(const char* value) {
   if (!g.h || !g_api.command_async) return;
-  std::fprintf(stderr, "[mmmpv +%" PRId64 "] queuing async 'set vid %s'\n", probe_ms(), value);  // TEMP probe
   const char* args[] = {"set", "vid", value, nullptr};
   g_api.command_async(g.h, 0, args);
 }
@@ -844,8 +834,6 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
   JS_FreeCString(ctx, m);
   if (!valid) return JS_ThrowTypeError(ctx, "mpv.setRenderBackend(\"gl\"|\"sw\")");
   const bool was_gl = g.render_is_gl;
-  std::fprintf(stderr, "[mmmpv +%" PRId64 "] setRenderBackend(%s): was_gl=%d has_ctx=%d\n", probe_ms(),  // TEMP probe
-               want_gl ? "gl" : "sw", (int)was_gl, (int)(g.render != nullptr));
   if (want_gl == was_gl && g.render) {  // idempotent
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
@@ -863,7 +851,6 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
     }
     queue_vid_command("no");  // clean deselect before the free (see queue_vid_command)
     free_render_ctx();  // kills an active VO; usually already down after the deselect
-    std::fprintf(stderr, "[mmmpv +%" PRId64 "] GL switch: old ctx freed\n", probe_ms());  // TEMP probe
     mpv_opengl_init_params init{gl_proc_address, nullptr};
     mpv_render_param create_params[] = {
         {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
@@ -893,7 +880,6 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
       return o;
     }
     g.render_is_gl = true;
-    std::fprintf(stderr, "[mmmpv +%" PRId64 "] GL switch: new GL ctx created, re-selecting video\n", probe_ms());  // TEMP probe
     queue_vid_command("auto");
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
@@ -959,9 +945,6 @@ JSValue js_render_video_frame_gl(JSContext* ctx, JSValueConst, int argc, JSValue
   // update() only drains the render context's dispatch queue, no mpv event stealing).
   bool got_frame = false;
   std::string render_err;
-  static int gl_frame_calls = 0;
-  static bool gl_had_frame = false;
-  ++gl_frame_calls;
   for (int i = 0; i < 40 && !got_frame; ++i) {
     const uint64_t flags = g_api.render_context_update(g.render);
     if (flags & MPV_RENDER_UPDATE_FRAME) {
@@ -984,12 +967,6 @@ JSValue js_render_video_frame_gl(JSContext* ctx, JSValueConst, int argc, JSValue
       got_frame = true;
       break;
     }
-  }
-  if (gl_frame_calls <= 3 || gl_frame_calls % 150 == 0 || (got_frame && !gl_had_frame)) {
-    // TEMP probe
-    gl_had_frame = gl_had_frame || got_frame;
-    std::fprintf(stderr, "[mmmpv +%lld] renderGL call=%d %dx%d frame=%d err=%s\n", (long long)probe_ms(), gl_frame_calls, w,
-                 h, (int)got_frame, render_err.empty() ? "-" : render_err.c_str());
   }
   JSValue o = JS_NewObject(ctx);
   if (got_frame) {
@@ -1080,7 +1057,6 @@ bool pump_mpv(JSContext* ctx) {
       }
       case MPV_EVENT_END_FILE: {
         auto* ef = static_cast<mpv_event_end_file*>(ev->data);
-        std::fprintf(stderr, "[mmmpv +%" PRId64 "] EVENT end-file reason=%d error=%d\n", probe_ms(), ef->reason, ef->error);  // TEMP probe
         static const char* const reasons[] = {"eof", "?", "stop", "quit", "error", "redirect"};
         o = JS_NewObject(ctx);
         JS_SetPropertyStr(ctx, o, "event", JS_NewString(ctx, "end-file"));
@@ -1090,7 +1066,6 @@ bool pump_mpv(JSContext* ctx) {
       }
       case MPV_EVENT_LOG_MESSAGE: {
         auto* lm = static_cast<mpv_event_log_message*>(ev->data);
-        if (lm->text) std::fprintf(stderr, "[mpvlog +%lld] %s", (long long)probe_ms(), lm->text);  // TEMP: true-order mirror (event queue order)
         o = JS_NewObject(ctx);
         JS_SetPropertyStr(ctx, o, "event", JS_NewString(ctx, "log"));
         JS_SetPropertyStr(ctx, o, "prefix", JS_NewString(ctx, lm->prefix ? lm->prefix : ""));
