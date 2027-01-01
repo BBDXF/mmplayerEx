@@ -1,9 +1,9 @@
 # mmplayer 架构（当前状态）
 
 ## 技术栈
-- TypeScript + JSX，运行在 drawgui（v0.6.5，ABI 0.46）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
+- TypeScript + JSX，运行在 drawgui（v0.6.5 包，ABI 0.46；GL 纹理视频路径要求 ABI ≥ 0.47，本地构建经 `MMPLAYER_DRAWGUI_LOCAL`）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
 - 状态集中在 `app/store.ts` 的 signal store；数据层不依赖 UI；派生状态放 `vm.ts`；视图为 `.tsx`，用响应式 props 绑定 signal。
-- 播放用 libmpv，原生模块（mpv/http/media）在 `src/`。
+- 播放用 libmpv，原生模块（mpv/http/media）在 `src/`。`src/mod_mpv.cpp`：dlopen 的 libmpv 客户端，SW 渲染上下文拉帧（`renderVideoFrame`）+ "gl" 渲染后端（`setRenderBackend` / `renderVideoFrameGL`：mpv 渲染进 GL 纹理，入口点经 drawgui 的 `dg_gl_get_proc_address` 加载，切后端后 `set vid -1` 重选视频轨），hwdec 默认 `*-copy`（JS 可按 `videoRenderer` 覆盖为 `auto-safe`）。
 
 ## 分层
 1. 数据层（无 UI）：`model / library / player / playlistdata / lyrics / config / media / covers`，只写 store、不碰节点。
@@ -16,7 +16,7 @@
 - `model.ts` 共享领域类型。
 - `vm.ts` 视图模型：由 store 与数据模块派生（行、分组、歌词行等）。库页的媒体类型筛选：视图 `{kind:"all", arg: null|"audio"|"video"}`；`artistFilter` 仅作用于音乐页。
 - `library.ts` 文件夹扫描（增量、分片）、标签缓存、分组。
-- `player.ts` libmpv 播放、队列、播放模式、播放状态持久化。
+- `player.ts` libmpv 播放、队列、播放模式、播放状态持久化；`init()` 按 `videoRenderer` 设置请求 `hwdec=auto-safe`（GL 渲染路径），并挂 `MMPLAYER_VIDEO_DUMP` 探针。
 - `playlistdata.ts` 用户歌单数据（playlists.json）。
 - `lyrics.ts` 歌词查找、解码（UTF-8/UTF-16/GBK）、LRC 解析。
 - `config.ts` 设置与缓存，JSON 原子写入。
@@ -33,14 +33,14 @@
 - `groups.tsx` 文件夹分组列表（歌手 / 专辑页已移除；`library.artists()` 仅供音乐页的歌手下拉使用）。
 - `playlists.tsx` 侧栏歌单、命名、加入歌单菜单。
 - `now.tsx` 正在播放页：音频 = 大封面 + 歌词，视频 = 画面区域（`area`，`video.ts` 的画面节点是其普通流式子节点），`S.started()` 为假（无曲目 / 恢复的队列条目尚未播放）时显示提示页；全屏时音频视图自带内边距。
-- `video.ts` 视频画面与全屏：帧按画面节点的实际大小渲染（≤1080p）；全屏不改节点父级，而是隐藏标题栏 / 侧栏 / 页头 / 播放栏（`shell.tsx` 的 `chromeHidden`）；`toggleFs()` 先切到“正在播放”页；视频的快捷键（空格 / Enter / ← / → / Esc）由 action 监听处理，音频全屏只绑定 Esc。
+- `video.ts` 视频画面与全屏：帧按画面节点的实际大小渲染（≤1080p）；渲染后端 auto/gpu 时先试 GL 纹理路径（`mpv.renderVideoFrameGL` → `dg_node_set_image_gl_texture`，零 CPU 拷贝），任一失败（CPU 呈现器 / 创建 / 渲染 / 推送 / `renderer_changed` 降级）一行日志 + 本会话永久回退 SW 帧（`setRenderBackend("sw")` 重选视频轨，位置保留），设置变更清回退闩（`videoRenderer`，见 docs/config.md）；全屏不改节点父级，而是隐藏标题栏 / 侧栏 / 页头 / 播放栏（`shell.tsx` 的 `chromeHidden`）；`toggleFs()` 先切到“正在播放”页；视频的快捷键（空格 / Enter / ← / → / Esc）由 action 监听处理，音频全屏只绑定 Esc。
 - `queuepop.tsx` 播放栏的队列弹窗（`n.openQueue(anchor)`）：可滚动列表，高亮当前项，点击 `P.jumpTo`。
 - `trackinfo.tsx` “详细信息”对话框（行右键菜单 → 详细信息）：标签 / 文件信息；已加载曲目另读 mpv 的编码、码率、采样率、分辨率、帧率。
 - `online.ts` 在线歌曲：`trackFromSong` / `onlineTrack`（按 key 去重的注册表）/ `isOnline` / 持久化 side map 的读写。
 - `plugins.ts` 插件管理数据层（扫描 / 热重载 / 启用 / 配置 / 日志，见 docs/plugins.md）。
 - `pluginsview.tsx` 插件页（“插件”）：列表 + 启用开关、详情、按 userVariables 生成的配置表单、日志、删除（确认）、重新扫描 / 打开文件夹 / 拖入 .js 导入；仅在页面可见时监视目录。
 - `onlinepage.tsx` 在线页（“在线”，含首页 / 专辑 / 歌单 / 视频详情）：顶部 hub chip（每个已启用的 `hub` 插件一个，含 `getHome()` 首页区块，点击条目执行 `homeAction` 返回的 `play / album / video / search / text` 指令）+ 分类 chip（音乐 / 视频 / 歌词）、来源下拉（该类型的插件）、搜索框（回车 / 按钮；hub 模式走 hub 聚合搜索，普通模式只查所选来源；歌词分类搜索歌词插件并预览 / 应用；可粘贴链接 / BV 号经 `resolveUrl` 解析）；结果（歌曲 → `store.onlineRows`，专辑/歌单/视频详情 → 封面列表或详情页用导航栈 + `getAlbumInfo` / `resolveUrl` / 音质菜单见 plugins.md）写入，由 `songs.tsx` 的虚拟化表格显示（vm 的 `online` 模式：双击 = `playOnline`，行内按钮 = 加入歌单 / 加入队列 / 下一首播放）；按 (插件, 分类|关键词) 缓存，代数计数丢弃过期响应，滚动到末尾自动翻页（去重，最多 1000 首）；页面隐藏时不做任何事。
-- `settings.tsx` 设置页：库文件夹、外观（明暗切换 + 主题 = 目录/zip（theme.json + user.css）：fluent2 为 drawgui 内置，material3 / ant / shadcn 在 `themes/` 随包提供，另可放用户主题，见 docs/theming.md；存 `cfg.theme`）。
+- `settings.tsx` 设置页：库文件夹、播放与窗口（托盘开关、视频渲染路径 自动/GPU/CPU chip → `cfg.videoRenderer`，显示当前路径与 GL 回退原因，见 docs/config.md）、外观（明暗切换 + 主题 = 目录/zip（theme.json + user.css）：fluent2 为 drawgui 内置，material3 / ant / shadcn 在 `themes/` 随包提供，另可放用户主题，见 docs/theming.md；存 `cfg.theme`）。
 - `about.ts` “关于”与诊断报告数据层（组件版本、`复制诊断信息`）。
 - `lyricsrc.ts` 插件歌词（缓存、并行 `searchLyrics`、宿主打分、`getLyricById`、`getLyric`）。
 - `lyricmatch.tsx` 手动匹配歌词弹窗面板。

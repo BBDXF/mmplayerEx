@@ -21,7 +21,30 @@ v1.5.0（drawgui v0.6.5 ABI 0.46，libmmpv v0.1.4；TS + JSX），架构与模�
 - 无测试套件；验证 = `tsc --noEmit -p app` + 构建 + 无头启动（见 `AGENTS.md`）。
 - 不改 drawgui；缺口记录后最小绕过。
 
-## 缓行方案：视频 GPU 零拷贝（方案 A）
+## 视频 GPU 零拷贝（方案 A：已实现，2027-01）
+状态：**已实现**（分支 `feat/gpu-video`）。drawgui 侧 = `feat/gpu-present` 的 GL 纹理接缝
+（ABI 0.47：`dg_node_set_image_gl_texture` / `dg_window_gl_info` / `dg_gl_get_proc_address`，
+本地构建经 `MMPLAYER_DRAWGUI_LOCAL=/tmp/opencode/dgprefix`，CMake 检查 ABI ≥ 0.47）；
+mmplayer 侧 = `mod_mpv` 的 "gl" 渲染后端 + `video.ts` 的决策/回退。用户可见行为与
+`videoRenderer` 设置见 docs/config.md“Video render path”。
+
+- `mpv.setRenderBackend("gl"|"sw")`：切换渲染上下文。"gl" 需要 UI 线程有当前 GL 上下文
+  （探针 `dg_gl_get_proc_address("glGetString")`，为 null = 窗口还没呈现过，下帧再试）；
+  free 旧 ctx 会杀掉活动 VO，随后 `set vid -1` 重选视频轨（位置保留、音频不停）。
+  GL 创建失败时原生侧自动恢复 SW ctx。
+- `mpv.renderVideoFrameGL({w,h})`：渲染一帧进 FBO 背衬的 RGBA8 纹理（mod_mpv 持有，
+  入口点全部经 `dg_gl_get_proc_address` 加载，drawgui 只借用不删除）；仅当
+  `MPV_RENDER_UPDATE_FRAME` 才渲染，每次渲染后 `report_swap`；JS 以
+  `DG_GL_ORIGIN_BOTTOM_LEFT` 推送纹理名（mpv 自底向上渲染，不翻转）。
+- 回退设计（video.ts）：设置 `videoRenderer` auto|gpu|cpu（env `MMPLAYER_VIDEO_RENDERER`
+  优先）；窗口报告 GL 渲染器且 ctx 就绪才尝试。任一失败（CPU 呈现器 / 创建 / 渲染 /
+  推送错误 / `renderer_changed` GL→CPU 降级）→ 一行日志 + 本会话永久 SW：先
+  `clearFrame()` 让 drawgui 释放借用槽，再切回 SW。设置变更清回退闩、下一帧生效，
+  `cpu` 立即降级。hwdec：auto|gpu 在 create 时 `auto-safe`（GL VO 直接消费硬解帧，
+  mpv 可自行回退 copy），cpu 保持平台 `*-copy` 默认；WSL `setup_hwdec_env` 钉住不变。
+- 33ms 轮询不变（`FRAME_MS`）；GL 帧只在 `MPV_RENDER_UPDATE_FRAME` 时渲染，无新帧不重推。
+
+### 实现前分析（存档）
 当前一帧（1080p RGBA ≈ 8MB）的路径：GPU 解码（vaapi d3d12-copy）→ 拷回 sysmem →
 mpv SW render 转 RGBA → bridge → `dg_node_set_image_rgba`（catalog 拷贝一份）→
 Skia CPU 光栅混进 UI 帧 → SDL 窗口表面呈现。瓶颈不在 mpv 在呈现层：drawgui 刻意

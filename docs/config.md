@@ -49,7 +49,23 @@ Environment: `MMPLAYER_THEME`, `MMPLAYER_CSS` (applied like the fields above), `
 
 `config.json` option `closeToTray` (boolean, default `false`, also a switch in Settings). When on and the system tray was created, the close button hides the window to the tray instead of quitting; playback continues and the tray menu "显示窗口" brings the window back, "退出" quits (config is saved). Without a tray (headless driver, Linux desktop without GTK3 + AppIndicator support) the option has no effect and the Settings row is hidden. Tray icon clicks do nothing (SDL limitation); use the menu.
 
-Settings -> About shows the version (CMake `VERSION` plus optional `-DMMPLAYER_VERSION_SUFFIX=-rcN` / env of the same name at configure time) and the data directory line; "复制诊断信息" copies a short report (versions, font, proxy host:port, theme, data dir mode, tray, plugin counts). With `MMPLAYER_DEBUG=1` the same report is printed at startup with a `[dbg]` prefix.
+Settings -> About shows the version (CMake `VERSION` plus optional `-DMMPLAYER_VERSION_SUFFIX=-rcN` / env of the same name at configure time) and the data directory line; "复制诊断信息" copies a short report (versions, font, proxy host:port, theme, video render path, data dir mode, tray, plugin counts). With `MMPLAYER_DEBUG=1` the same report is printed at startup with a `[dbg]` prefix.
+
+## Video render path (`config.json`)
+
+`config.json` option `videoRenderer` (string, default `"auto"`; also 自动 / GPU / CPU chips in Settings → 播放与窗口) chooses how mpv's video frames reach the screen; the env var `MMPLAYER_VIDEO_RENDERER` (`auto` / `gpu` / `cpu`) wins over the config.
+
+| Value | Meaning |
+|---|---|
+| `auto` (default) | GL path when available, permanent SW frames on any failure |
+| `gpu` | request the GL path explicitly (same fallback behaviour as `auto`) |
+| `cpu` | software frames only (`dg_node_set_image_rgba`) |
+
+GL path: mpv's render API (`MPV_RENDER_API_TYPE_OPENGL`) draws frames into a GL texture that `mod_mpv` owns; `video.ts` hands the texture name to `dg_node_set_image_gl_texture()` (drawgui ABI 0.47) with `DG_GL_ORIGIN_BOTTOM_LEFT` and drawgui samples it on the GPU — no per-frame CPU copy. The switch is attempted lazily from the frame loop once the window reports a GL renderer (`dg_window_gl_info()`) and a GL context is current on the UI thread; `hwdec=auto-safe` is requested at `mpv.create` for `auto`/`gpu` (the GL render VO consumes hw frames; mpv falls back to copy itself if the interop fails). `cpu` keeps the platform `*-copy` hwdec default.
+
+Fallback: any GL failure — CPU presenter, render-context create/render error, texture push error, or a `renderer_changed` (GL→CPU) degrade — prints one `[video]` line ("SW fallback - <reason>") and switches the render context back to SW; mpv re-selects the video track (`set vid -1`), so the playback position is preserved and audio never stops. The session then stays on SW until the setting changes. Changing the setting (chips) clears the fallback latch and takes effect on the next frame; `cpu` demotes an active GL path immediately. The settings row and the "复制诊断信息" report show the active path and the fallback reason.
+
+Build note: the GL path needs drawgui ABI ≥ 0.47 (`dg_node_set_image_gl_texture()` / `dg_window_gl_info()` / `dg_gl_get_proc_address()`); CMake fails early with a hint when the consumed drawgui is older. `-DMMPLAYER_DRAWGUI_LOCAL=<install prefix>` (cmake option or env) points the build at a local drawgui install instead of the pinned package.
 
 ## Online page options (`config.json`)
 
