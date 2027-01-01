@@ -67,6 +67,7 @@ struct Api {
   decltype(&mpv_initialize) initialize;
   decltype(&mpv_terminate_destroy) terminate_destroy;
   decltype(&mpv_command) command;
+  decltype(&mpv_command_async) command_async;
   decltype(&mpv_set_option_string) set_option_string;
   decltype(&mpv_set_property_string) set_property_string;
   decltype(&mpv_get_property) get_property;
@@ -129,6 +130,7 @@ bool load_api() {
   LOADSYM(initialize, "mpv_initialize")
   LOADSYM(terminate_destroy, "mpv_terminate_destroy")
   LOADSYM(command, "mpv_command")
+  LOADSYM(command_async, "mpv_command_async")
   LOADSYM(set_option_string, "mpv_set_option_string")
   LOADSYM(set_property_string, "mpv_set_property_string")
   LOADSYM(get_property, "mpv_get_property")
@@ -759,14 +761,21 @@ JSValue js_destroy(JSContext*, JSValueConst, int, JSValueConst*) {
 // --- GL render backend ------------------------------------------------------------------------
 
 // mpv_render_context_free() while the VO holds the context disables video forcefully
-// (render.h): the VO is destroyed, the video track deselected ("Video: no video"; audio
-// keeps playing, a video-only file ends). Re-select the default video track ("set vid -1")
-// so vo_libmpv re-initializes with the new context and video resumes at the current
-// position; a no-op when idle or when the file has no video track.
+// (vo_libmpv.c): the VO is destroyed (async, via kill_video_async) and the video track
+// ends up deselected ("Video: no video"; audio keeps playing, a video-only file ends).
+// Re-select the default video track so vo_libmpv re-initializes with the new context and
+// video resumes at the current position. Async on purpose: the kill and this command
+// both go through mpctx->dispatch (FIFO), so the re-select runs on the playback thread
+// right after the kill + deselect; a blocking mpv_command() instead takes the core lock
+// on the UI thread and can land after the teardown it is supposed to prevent.
+// "set vid auto": vid is a track-choice option (valid values: no / auto / 0-8190 - a
+// bare "-1" is rejected by the option parser); "auto" re-selects the default track.
+// A no-op when idle or when the file has no video track. The COMMAND_REPLY event is
+// swallowed by pump_mpv's default case.
 void reselect_video_track() {
-  if (!g.h || !g_api.command) return;
-  const char* args[] = {"set", "vid", "-1", nullptr};
-  g_api.command(g.h, args);
+  if (!g.h || !g_api.command_async) return;
+  const char* args[] = {"set", "vid", "auto", nullptr};
+  g_api.command_async(g.h, 0, args);
 }
 
 void free_render_ctx() {

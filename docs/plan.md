@@ -30,7 +30,9 @@ mmplayer 侧 = `mod_mpv` 的 "gl" 渲染后端 + `video.ts` 的决策/回退。�
 
 - `mpv.setRenderBackend("gl"|"sw")`：切换渲染上下文。"gl" 需要 UI 线程有当前 GL 上下文
   （探针 `dg_gl_get_proc_address("glGetString")`，为 null = 窗口还没呈现过，下帧再试）；
-  free 旧 ctx 会杀掉活动 VO，随后 `set vid -1` 重选视频轨（位置保留、音频不停）。
+  free 旧 ctx 会杀掉活动 VO（异步 kill + 取消选择），随后以异步命令 `set vid auto` 重选
+  默认视频轨——kill 与命令同走 mpv 的 dispatch FIFO，重选排在 kill 之后（位置保留、音频不停；
+  同步 `mpv_command` 会在 UI 线程拿 core 锁，可能落到 teardown 之后）。
   GL 创建失败时原生侧自动恢复 SW ctx。
 - `mpv.renderVideoFrameGL({w,h})`：渲染一帧进 FBO 背衬的 RGBA8 纹理（mod_mpv 持有，
   入口点全部经 `dg_gl_get_proc_address` 加载，drawgui 只借用不删除）；仅当

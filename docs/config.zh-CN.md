@@ -63,7 +63,7 @@ D/cache/                                                标签缓存、歌词、
 
 GL 路径：mpv 渲染 API（`MPV_RENDER_API_TYPE_OPENGL`）把帧画进 `mod_mpv` 持有的 GL 纹理；`video.ts` 用 `DG_GL_ORIGIN_BOTTOM_LEFT` 把纹理名交给 `dg_node_set_image_gl_texture()`（drawgui ABI 0.47），由 drawgui 在 GPU 上采样——每帧不再有 CPU 拷贝。切换在帧循环里懒触发：窗口报告 GL 渲染器（`dg_window_gl_info()`）且 UI 线程有当前 GL 上下文后才尝试；`auto`/`gpu` 在 `mpv.create` 时请求 `hwdec=auto-safe`（GL 渲染 VO 可直接消费硬解帧，互操作失败时 mpv 自行回退 copy）；`cpu` 保持平台 `*-copy` 硬解默认。
 
-回退：任一 GL 失败——CPU 呈现器、渲染上下文创建/渲染错误、纹理推送错误、`renderer_changed`（GL→CPU）降级——打印一行 `[video]` 日志（“SW fallback - <原因>”）并把渲染上下文切回 SW；mpv 重新选回视频轨道（`set vid -1`），播放位置保留、音频不中断，本会话保持 SW 直到设置变更。改设置（选项 chip）即清除回退闩，下一帧生效；`cpu` 会立即把活动 GL 路径降为 SW。设置行与“复制诊断信息”报告都显示当前路径与回退原因。
+回退：任一 GL 失败——CPU 呈现器、渲染上下文创建/渲染错误、纹理推送错误、`renderer_changed`（GL→CPU）降级——打印一行 `[video]` 日志（“SW fallback - <原因>”）并把渲染上下文切回 SW；mpv 重新选回视频轨道（异步 `set vid auto`，排在上下文切换的异步 VO kill 之后），播放位置保留、音频不中断，本会话保持 SW 直到设置变更。改设置（选项 chip）即清除回退闩，下一帧生效；`cpu` 会立即把活动 GL 路径降为 SW。设置行与“复制诊断信息”报告都显示当前路径与回退原因。
 
 构建：GL 路径需要 drawgui ABI ≥ 0.47（`dg_node_set_image_gl_texture()` / `dg_window_gl_info()` / `dg_gl_get_proc_address()`）；所链 drawgui 更旧时 CMake 直接报错并提示。`-DMMPLAYER_DRAWGUI_LOCAL=<安装前缀>`（cmake 选项或环境变量）让构建使用本地 drawgui 安装而非固定包。
 
