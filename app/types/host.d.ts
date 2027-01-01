@@ -21,6 +21,10 @@ declare module "mpv" {
   export function renderVideoFrameGL(o: { w: number; h: number }): { frame: true; tex: number; w: number; h: number } | { frame: false; error?: string };
   /** the active render backend: "gl" | "sw" | null when none is created */
   export function renderBackend(): string | null;
+  /** which decode path the video decoder selected: {mode, label} - mode is mpv's
+   * "hwdec-current" ("no" = software / nothing decoded yet), label the human form
+   * ("zero-copy (vaapi)" | "copy (vaapi-copy)" | "software") */
+  export function hwdecMode(): { mode: string; label: string };
   export function destroy(): void;
 }
 declare module "http" {

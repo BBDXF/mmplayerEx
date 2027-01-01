@@ -80,6 +80,9 @@ export type Backend = "sw" | "gl";
  * (settings row / about.ts read these; the frame loop in create() drives them) */
 export const backendSig = signal<Backend>("sw");
 export const fbReasonSig = signal("");
+/** the hwdec mode feeding the GL context (mpv "hwdec-current", human form - queried
+ * once on the first GL frame; "" = not known yet; about.ts reads it) */
+export const hwdecSig = signal("");
 
 /** The typed ui.<kind> factories model plain prop values only, but create()/Node.set bind
  * function-valued props natively (drawgui.js bind(): isReactive = fn && not onXxx), so the
@@ -136,6 +139,7 @@ export function create(host: VideoHost): VideoUi {
   function toSw(why: string, latch = true) {
     console.log("[video] video render: SW fallback - " + why);
     fbReasonSig.set(why);
+    hwdecSig.set("");  // the GL context (and its hwdec query) is gone
     if (latch) fbLatched = true;
     clearFrame();
     try { mpv.setRenderBackend("sw"); } catch (e) { log("setRenderBackend(sw) threw: " + (e as Error).message); }
@@ -448,6 +452,11 @@ export function create(host: VideoHost): VideoUi {
     else if (!glFrameLogged) {
       glFrameLogged = true;
       log("GL frame " + f.w + "x" + f.h + " pushed"); // frame-flow proof for the GL path
+      // One line: the decode path feeding this GL context (hwdec-current is final by
+      // now - the frame just rendered went through the re-selected decoder).
+      const m = mpv.hwdecMode();
+      hwdecSig.set(m.label);
+      log("hwdec: " + m.label);
     }
   }
 

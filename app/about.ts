@@ -59,6 +59,7 @@ export function diagnostics(): string {
     "Proxy: " + proxyMode(),
     "Theme: " + S.themeId() + " (" + (S.dark() ? "dark" : "light") + ")",
     "Video: renderer=" + videoRendererMode() + ", path=" + (V.backendSig() === "gl" ? "GL texture" : "SW frames") +
+      (V.hwdecSig() ? ", hwdec=" + V.hwdecSig() : "") +
       (V.fbReasonSig() ? " (fallback: " + V.fbReasonSig() + ")" : ""),
     "Data dir mode: " + dataDirInfo.mode + (dataDirInfo.reason ? " (fallback)" : ""),
     "Tray: " + (tray.available() ? "available" : "unavailable") + ", closeToTray=" + (tray.closeOn() ? "on" : "off"),

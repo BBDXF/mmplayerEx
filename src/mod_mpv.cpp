@@ -25,6 +25,11 @@
 //                                        (tex = the GL_TEXTURE_2D mpv drew into; hand it
 //                                        to dg_node_set_image_gl_texture) | {frame:false}
 //   mpv.renderBackend()                "gl" | "sw" | null (diagnostics)
+//   mpv.hwdecMode()                    {mode, label}: which decode path the video decoder
+//                                        selected (mode = mpv's "hwdec-current", "no" when
+//                                        software / nothing decoded yet; label = the human
+//                                        form "zero-copy (vaapi)" / "copy (vaapi-copy)" /
+//                                        "software")
 //   mpv.destroy()
 // Events: {event:"property-change", name, value} | {event:"end-file", reason, error?}
 //         | {event:"file-loaded"|"start-file"|"idle"|"shutdown"|"seek"|"playback-restart"}
@@ -36,6 +41,13 @@
 // context drawgui's GL presenter makes current), mpv renders into the FBO, and JS
 // pushes the texture id to dg_node_set_image_gl_texture(). drawgui borrows the
 // texture (never deletes it); mod_mpv owns deletion (backend switch / destroy).
+//
+// hwdec on the GL switch: the create passes the native display params mpv's VAAPI
+// backend opens its VADisplay from (MPV_RENDER_PARAM_X11_DISPLAY / WL_DISPLAY /
+// DRM_DISPLAY_V2 - see acquire_gl_native()), and the hwdec option becomes the
+// ordered fallback chain "vaapi,vaapi-copy" (direct zero-copy first, decoder-side
+// copy next, mpv's built-in software fallback last). After the first GL frame JS
+// queries hwdec-current via hwdecMode() and logs one line (video.ts).
 #include <clocale>
 #include <mpv/client.h>
 #include <mpv/render.h>   // render API; symbols optional (video profile), header ships with every profile
@@ -55,7 +67,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <dirent.h>  // opendir()/readdir() — /dev/dri renderD* scan (acquire_gl_native)
 #include <dlfcn.h>
+#include <fcntl.h>   // open(), O_RDWR/O_RDONLY/O_CLOEXEC — DRM render node
 #include <unistd.h>  // access(), F_OK — /dev/dxg probe in setup_hwdec_env()
 #endif
 
@@ -815,6 +829,106 @@ void free_render_ctx() {
   g.render = nullptr;
 }
 
+// --- native display for the GL render context (hwdec) ------------------------------------------------
+//
+// mpv's VAAPI backend takes its VADisplay from the render context's native display
+// params (libmpv_gpu.c native_resource_map): MPV_RENDER_PARAM_X11_DISPLAY /
+// MPV_RENDER_PARAM_WL_DISPLAY store the Display* / wl_display* pointer as-is,
+// MPV_RENDER_PARAM_DRM_DISPLAY_V2 copies the struct at create; hwdec_vaapi.c's
+// create_native_va_display() tries them in that order (x11 -> wayland -> drm render
+// fd). The pinned libmpv build (video-linux-x86_64) has x11/wayland/egl disabled and
+// only the DRM branch compiled, so today only the render fd is consumed; the others
+// are passed anyway - an unused native resource is inert, and they are what vaapi
+// zero-copy needs on builds with vaapi-x11/-wayland and an egl-enabled GL renderer.
+//
+// Detection runs on the UI thread at GL-context create time (a current GL context is
+// the precondition there - same assumption as load_gl_fns()):
+//   - eglGetCurrentDisplay() (dg_gl_get_proc_address() first, dlopen("libEGL.so.1")
+//     as fallback - SDL's GL loader need not export EGL symbols) non-null = an EGL
+//     context is current -> pass the platform display: Wayland when WAYLAND_DISPLAY
+//     is set (SDL_VIDEODRIVER=x11 overrides), else X11. drawgui exposes no
+//     SDL_Window*, so the SDL pointer-property route has no handle to query;
+//     XOpenDisplay(NULL) is the least invasive way to a Display* (precedent:
+//     main.cpp dlopens libX11 for the error handler).
+//   - no current EGL context (GLX or none): the X11/WL params are skipped; the DRM
+//     render fd is platform-independent and always attempted.
+// Handles stay open for the process lifetime: XCloseDisplay / wl_display_disconnect /
+// close() would have to track the render-context lifetime, and one handle/fd each is
+// cheaper than the bookkeeping (same convention as the WSL dlopen pins above).
+struct GlNative {
+  void* x11 = nullptr;  // Display* (XOpenDisplay; never closed)
+  void* wl = nullptr;   // wl_display* (wl_display_connect; never disconnected)
+  int drm_fd = -1;      // /dev/dri/renderD* fd (never closed)
+};
+GlNative g_gl_native;
+
+#ifndef _WIN32
+using FnEglGetCurrentDisplay = void *(*)();
+using FnXOpenDisplay = void *(*)(const char *);
+using FnWlDisplayConnect = void *(*)(const char *);
+
+void *egl_current_display() {
+  void *p = dg_gl_get_proc_address("eglGetCurrentDisplay");
+  if (!p) {
+    static void *egl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (egl) p = dlsym(egl, "eglGetCurrentDisplay");
+  }
+  if (!p) return nullptr;
+  return reinterpret_cast<FnEglGetCurrentDisplay>(p)();
+}
+
+void *x11_open_display() {
+  static void *x11 = dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);  // handle pins the lib
+  if (!x11) return nullptr;
+  auto fn = reinterpret_cast<FnXOpenDisplay>(dlsym(x11, "XOpenDisplay"));
+  return fn ? fn(nullptr) : nullptr;  // null when $DISPLAY is unset / unreachable
+}
+
+void *wl_open_display() {
+  static void *wl = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_LOCAL);
+  if (!wl) return nullptr;
+  auto fn = reinterpret_cast<FnWlDisplayConnect>(dlsym(wl, "wl_display_connect"));
+  return fn ? fn(nullptr) : nullptr;  // null when $WAYLAND_DISPLAY / $XDG_RUNTIME_DIR unusable
+}
+
+int open_drm_render_node() {
+  int fd = ::open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+  if (fd < 0) fd = ::open("/dev/dri/renderD128", O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) return fd;
+  DIR *d = ::opendir("/dev/dri");  // other render nodes (multi-GPU boxes)
+  if (!d) return -1;
+  int out = -1;
+  while (out < 0) {
+    struct dirent *de = ::readdir(d);
+    if (!de) break;
+    if (std::strncmp(de->d_name, "renderD", 7) != 0) continue;
+    char path[300];  // "/dev/dri/" + d_name[256] worst case
+    std::snprintf(path, sizeof path, "/dev/dri/%s", de->d_name);
+    out = ::open(path, O_RDWR | O_CLOEXEC);
+    if (out < 0) out = ::open(path, O_RDONLY | O_CLOEXEC);
+  }
+  ::closedir(d);
+  return out;
+}
+
+// Fill g_gl_native once (first GL switch; the handles are kept for the process
+// lifetime - see the comment above).
+void acquire_gl_native() {
+  static bool done = false;
+  if (done) return;
+  done = true;
+  g_gl_native.drm_fd = open_drm_render_node();
+  if (!egl_current_display()) return;  // no current EGL context: GLX or none -> DRM fd only
+  const char *vdrv = std::getenv("SDL_VIDEODRIVER");
+  const bool wl_pref = (!vdrv || std::strcmp(vdrv, "x11") != 0) && std::getenv("WAYLAND_DISPLAY");
+  if (wl_pref) {
+    g_gl_native.wl = wl_open_display();
+    if (g_gl_native.wl) return;
+  }
+  g_gl_native.x11 = x11_open_display();
+}
+#endif  // !_WIN32
+
 // mpv.setRenderBackend("gl"|"sw") -> {ok:true, backend} | {ok:false, error}
 // Switches the mpv render context. "gl" needs a current GL context on this thread (the
 // drawgui UI thread after the first window present) - dg_gl_get_proc_address() returning
@@ -851,12 +965,30 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
     }
     queue_vid_command("no");  // clean deselect before the free (see queue_vid_command)
     free_render_ctx();  // kills an active VO; usually already down after the deselect
+    acquire_gl_native();  // hwdec native display params (see acquire_gl_native)
     mpv_opengl_init_params init{gl_proc_address, nullptr};
+#ifndef _WIN32
+    mpv_opengl_drm_params_v2 drm{};
+    drm.fd = -1;
+    drm.crtc_id = -1;
+    drm.connector_id = -1;
+    drm.atomic_request_ptr = nullptr;  // no atomic renderloop; vaapi only reads render_fd
+    drm.render_fd = g_gl_native.drm_fd;
+    mpv_render_param create_params[6];
+    int np = 0;
+    create_params[np++] = {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)};
+    create_params[np++] = {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &init};
+    if (g_gl_native.x11) create_params[np++] = {MPV_RENDER_PARAM_X11_DISPLAY, g_gl_native.x11};
+    if (g_gl_native.wl) create_params[np++] = {MPV_RENDER_PARAM_WL_DISPLAY, g_gl_native.wl};
+    if (g_gl_native.drm_fd >= 0) create_params[np++] = {MPV_RENDER_PARAM_DRM_DISPLAY_V2, &drm};
+    create_params[np++] = {MPV_RENDER_PARAM_INVALID, nullptr};
+#else
     mpv_render_param create_params[] = {
         {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
         {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &init},
         {MPV_RENDER_PARAM_INVALID, nullptr},
     };
+#endif
     const int e = g_api.render_context_create(&g.render, g.h, create_params);
     if (e < 0 || !g.render) {
       // Restore the SW context so playback survives the failed GL attempt. The kill and
@@ -880,6 +1012,18 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
       return o;
     }
     g.render_is_gl = true;
+#ifndef _WIN32
+    // hwdec chain for the GL render context: "vaapi" (direct - zero-copy when the
+    // context registered a VAAPI device), then "vaapi-copy" (decoder-side device,
+    // no VO device needed), then mpv's built-in software fallback
+    // (hwdec-software-fallback). A comma list is an ordered fallback
+    // (vd_lavc.c select_and_set_hwdec iterates it in order); the "vid auto" re-select
+    // below re-inits the decoder, which re-reads the option. Set after the create so
+    // a failed GL attempt leaves the option untouched; the chain stays valid on the
+    // SW context too (vaapi direct just fails there - no device - and vaapi-copy
+    // still decodes), so no restore is needed on a later "sw" switch.
+    g_api.set_option_string(g.h, "hwdec", "vaapi,vaapi-copy");
+#endif
     queue_vid_command("auto");
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
@@ -987,6 +1131,34 @@ JSValue js_render_backend(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   return JS_NewString(ctx, g.render_is_gl ? "gl" : "sw");
 }
 
+// mpv.hwdecMode() -> {mode, label}: which decode path the video decoder selected.
+// mode = mpv's "hwdec-current" (the hwdec interop method name; "no" when the decoder
+// is software or nothing has decoded yet - the property is unavailable until the
+// first decoded frame, which maps to "no" too). label = the human form:
+// "zero-copy (vaapi)" / "copy (vaapi-copy)" / "software" (a *-copy suffix means the
+// decoder copied frames back to system RAM; anything else is a direct GPU path).
+JSValue js_hwdec_mode(JSContext* ctx, JSValueConst, int, JSValueConst*) {
+  std::string mode = "no";
+  if (g.h) {
+    mpv_node node{};
+    if (g_api.get_property(g.h, "hwdec-current", MPV_FORMAT_NODE, &node) == 0) {
+      if (node.format == MPV_FORMAT_STRING && node.u.string && *node.u.string) mode = node.u.string;
+      g_api.free_node_contents(&node);
+    }
+  }
+  std::string label;
+  if (mode == "no")
+    label = "software";
+  else if (mode.size() > 5 && mode.compare(mode.size() - 5, 5, "-copy") == 0)
+    label = "copy (" + mode + ")";
+  else
+    label = "zero-copy (" + mode + ")";
+  JSValue o = JS_NewObject(ctx);
+  JS_SetPropertyStr(ctx, o, "mode", JS_NewString(ctx, mode.c_str()));
+  JS_SetPropertyStr(ctx, o, "label", JS_NewString(ctx, label.c_str()));
+  return o;
+}
+
 const struct {
   const char* name;
   JSCFunction* fn;
@@ -995,7 +1167,7 @@ const struct {
             {"getProperty", js_get_property, 1}, {"observe", js_observe, 1}, {"onEvent", js_on_event, 1},
             {"renderToFile", js_render_to_file, 1}, {"renderVideoFrame", js_render_video_frame, 1},
             {"setRenderBackend", js_set_render_backend, 1}, {"renderVideoFrameGL", js_render_video_frame_gl, 1},
-            {"renderBackend", js_render_backend, 0}, {"destroy", js_destroy, 0}};
+            {"renderBackend", js_render_backend, 0}, {"hwdecMode", js_hwdec_mode, 0}, {"destroy", js_destroy, 0}};
 
 int mpv_init_module(JSContext* ctx, JSModuleDef* m) {
   for (const auto& f : kFns) {
