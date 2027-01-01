@@ -11,6 +11,16 @@
 // Left/Right seek +-10 s, Esc leaves fullscreen (keeps playing) or, in windowed mode,
 // does nothing (the player bar and page stay; the surface hides on track change/stop).
 //
+// Render backend - GL texture vs SW frames: mod_mpv can switch mpv's render API to
+// MPV_RENDER_API_TYPE_OPENGL; frames are drawn into a GL texture mod_mpv owns and JS
+// hands the texture name to dg_node_set_image_gl_texture() (drawgui ABI 0.47) - no
+// per-frame CPU copy. The videoRenderer setting (config.json / env MMPLAYER_VIDEO_
+// RENDERER) decides: auto|gpu try GL once the window reports a GL renderer and a GL
+// context is current on the UI thread, cpu stays SW. ANY GL failure (CPU presenter,
+// create/render/push error, RENDERER_CHANGED degrade) falls back to SW permanently
+// for the session - one log line, mpv re-selects the video track (playback position
+// preserved, audio never stops); a setting change clears the latch.
+//
 // EOF stale-frame fix: mpv stops pushing frames when a file ends, so the last frame would
 // linger over the next track; hide() and every trackRev change blank the image with a
 // 2x2 fully-transparent buffer instead.
@@ -20,6 +30,7 @@ import * as mpv from "mpv";
 import { signal, effect, untrack } from "drawgui/reactive";
 import { app, window, ICON, K } from "./ctx.js";
 import { DEBUG, ext, fmt, VIDEO } from "./util.js";
+import { videoRendererMode } from "./config.js";
 import * as P from "./player.js";
 import * as Q from "./quality.js";
 import * as Swap from "./swap.js";
@@ -61,6 +72,13 @@ const ico = (name: string) => ICON[name] || undefined;
 // 2x2 zeroed RGBA = fully transparent: setImageRGBA(this) blanks the frame node.
 const BLANK = new ArrayBuffer(2 * 2 * 4);
 
+// --- render backend state (GL texture path vs SW frame push; see header) ----------------------
+export type Backend = "sw" | "gl";
+/** the active mpv render backend + the reason a GL attempt fell back to SW
+ * (settings row / about.ts read these; the frame loop in create() drives them) */
+export const backendSig = signal<Backend>("sw");
+export const fbReasonSig = signal("");
+
 /** The typed ui.<kind> factories model plain prop values only, but create()/Node.set bind
  * function-valued props natively (drawgui.js bind(): isReactive = fn && not onXxx), so the
  * reactive UI works imperatively - fx() just tells tsc the getters are deliberate. */
@@ -99,6 +117,45 @@ export function create(host: VideoHost): VideoUi {
   const visible = () => activeSig() && S.view().kind === "now";
   let broken = false; // libmpv without the render API: log once, stop the loop
   let timer: ReturnType<typeof setInterval> | null = null;
+
+  // --- GL texture backend vs SW frame push (see header) ------------------------------------
+  // backendSig IS the state (a local mirror would go stale across closures / trip tsc's
+  // narrowing); the signals also feed the settings row + about diagnostics.
+  let fbLatched = false; // a GL attempt failed: permanent SW for the session (a setting change clears it)
+  let modeAt = videoRendererMode(); // setting value modeAt was last evaluated with
+
+  // GL -> SW. clearFrame() runs FIRST so drawgui releases the borrowed GL texture slot
+  // (its release callback) before mod_mpv deletes the texture on the switch; then
+  // setRenderBackend("sw") frees the GL context and re-selects the video track (mpv
+  // keeps the position; audio never stopped). Idempotent / no-op-safe when the GL
+  // context was never created (probe failures): mod_mpv answers {ok:true, backend:"sw"}.
+  function toSw(why: string, latch = true) {
+    console.log("[video] video render: SW fallback - " + why);
+    fbReasonSig.set(why);
+    if (latch) fbLatched = true;
+    clearFrame();
+    try { mpv.setRenderBackend("sw"); } catch (e) { log("setRenderBackend(sw) threw: " + (e as Error).message); }
+    backendSig.set("sw");
+  }
+
+  // One GL attempt, from tick() while the setting allows GL and nothing is latched:
+  // window renderer GL? -> GL context current on this thread? -> mpv.setRenderBackend("gl").
+  function tryGl() {
+    const gi = dg.dg_window_gl_info(window);
+    if (gi.status !== 0 || gi.out.backend !== K.DG_GL_BACKEND_GL) {
+      // CPU presenter (SDL dummy / no GL, or degraded): GL is impossible -> permanent SW.
+      toSw("window renderer is CPU" + (gi.status !== 0 ? " (dg_window_gl_info " + gi.status + ")" : ""));
+      return;
+    }
+    // No current GL context yet (window not presented since startup): retry next tick -
+    // a null probe is "not ready", not a failure (mpv's GL create needs a current context).
+    if (dg.dg_gl_get_proc_address("glGetString") === null) return;
+    let r: ReturnType<typeof mpv.setRenderBackend>;
+    try { r = mpv.setRenderBackend("gl"); } catch (e) { toSw("setRenderBackend: " + (e as Error).message); return; }
+    if (!r.ok) { toSw(r.error ?? "setRenderBackend(gl) failed"); return; }
+    backendSig.set("gl");
+    log("GL render backend active");
+  }
 
   const statusText = () =>
     S.loaded() ? (S.duration() > 0 && S.pos() >= S.duration() - 0.3 ? "播放结束" : "") : "加载中…";
@@ -348,8 +405,7 @@ export function create(host: VideoHost): VideoUi {
     return { w: VW, h: VH };
   }
 
-  function tick() {
-    if (broken) return;
+  function tickSw() {
     let f: any;
     try {
       f = mpv.renderVideoFrame(renderSize());
@@ -364,6 +420,44 @@ export function create(host: VideoHost): VideoUi {
       return; // no frame yet (decoder starting / audio-only track) or a hard render error
     }
     image.setImageRGBA(f.buf, f.w, f.h, f.w * 4, FMT_RGBA8888);
+  }
+
+  function tickGl() {
+    let f: any;
+    try {
+      f = mpv.renderVideoFrameGL(renderSize());
+    } catch (e) {
+      toSw("renderVideoFrameGL: " + (e as Error).message);
+      return;
+    }
+    if (!f) return;
+    if (f.frame === false) {
+      if (f.error) toSw("renderVideoFrameGL: " + f.error);
+      return; // no new frame: the texture keeps the last one, nothing to re-push
+    }
+    // Hand the texture to drawgui (it borrows it; mod_mpv owns deletion) - re-pushing the
+    // same id re-wraps cheaply. BOTTOM_LEFT: mpv renders bottom-up (no FLIP_Y on render).
+    const r = dg.dg_node_set_image_gl_texture(node.handle, f.tex, f.w, f.h, K.DG_GL_ORIGIN_BOTTOM_LEFT);
+    if (r < 0) toSw("dg_node_set_image_gl_texture: " + dg.dg_last_error());
+  }
+
+  function tick() {
+    if (broken) return;
+    // setting changed while running: clear the fallback latch; "cpu" demotes an active
+    // GL path right away (auto/gpu retry GL on the next tick)
+    const m = videoRendererMode();
+    if (m !== modeAt) {
+      modeAt = m;
+      fbLatched = false;
+      fbReasonSig.set("");
+      if (m === "cpu" && backendSig() === "gl") { toSw("videoRenderer=cpu", false); return; }
+    }
+    if (backendSig() === "gl") { tickGl(); return; }
+    if (m !== "cpu" && !fbLatched) {
+      tryGl();
+      if (backendSig() === "gl") { tickGl(); return; } // GL just came up: first frame (if any) this tick
+    }
+    tickSw();
   }
 
   const v: VideoUi = {
@@ -398,6 +492,13 @@ export function create(host: VideoHost): VideoUi {
   // --- events ---------------------------------------------------------------------------
   ui.on(window, "window_fullscreen_entered", () => fsSig.set(true));
   ui.on(window, "window_fullscreen_left", () => fsSig.set(false));
+  // GL -> CPU degrade mid-playback: the image node went BLANK and its texture slot was
+  // released; fall back to SW frames permanently (same path as a render error). A GL ->
+  // GL / SW -> GL change needs nothing here (tryGl() polls dg_window_gl_info() anyway).
+  ui.on(window, "renderer_changed", () => {
+    if (backendSig() === "gl") toSw("renderer changed to CPU");
+    else log("renderer_changed while on SW (ignored)");
+  });
 
   ctrl = v;
   return v;

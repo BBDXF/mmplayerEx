@@ -56,6 +56,8 @@ export interface PlayerState {
 }
 
 /** config.json */
+/** video render path setting value (config.json `videoRenderer`, env MMPLAYER_VIDEO_RENDERER) */
+export type VideoRenderer = "auto" | "gpu" | "cpu";
 export interface Config {
   /** http proxy for plugin fetches/streams, e.g. "http://host:port"; "none" = direct (default: env / Windows system proxy) */
   proxy?: string;
@@ -71,6 +73,10 @@ export interface Config {
   lastFolder?: string;
   /** close button hides the window to the system tray (only effective while a tray exists) */
   closeToTray?: boolean;
+  /** video render path: "auto" = mpv renders into a GL texture when the window has a GL
+   * renderer, permanent SW frames otherwise; "gpu" = request GL explicitly; "cpu" = SW only.
+   * Env MMPLAYER_VIDEO_RENDERER overrides. */
+  videoRenderer?: VideoRenderer;
   [k: string]: unknown;
 }
 /** queue.json */
