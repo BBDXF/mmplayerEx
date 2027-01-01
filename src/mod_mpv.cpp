@@ -43,10 +43,12 @@
 
 
 #include <atomic>
+#include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -61,6 +63,12 @@
 
 namespace mm {
 namespace {
+
+int64_t probe_ms() {  // TEMP: monotonic ms for probe/mirror ordering
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 
 struct Api {
   decltype(&mpv_create) create;
@@ -422,8 +430,12 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
       js_free(ctx, tab);
     }
   }
+  // "ao" is deferred to right after mpv_initialize() - see the comment there.
+  std::string ao_value;
   for (auto& [k, v] : opts) {
+    if (k == "ao") { ao_value = v; continue; }
     const int e = g_api.set_option_string(h, k.c_str(), v.c_str());
+    std::fprintf(stderr, "[mmmpv +%lld] create opt %s=%s -> %d\n", (long long)probe_ms(), k.c_str(), v.c_str(), e);  // TEMP probe
     if (e < 0) {
       g_api.terminate_destroy(h);
       return JS_ThrowInternalError(ctx, "mpv option %s=%s: %s", k.c_str(), v.c_str(), g_api.error_string(e));
@@ -433,6 +445,21 @@ JSValue js_create(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (e < 0) {
     g_api.terminate_destroy(h);
     return throw_mpv(ctx, "initialize", e);
+  }
+  if (!ao_value.empty()) {
+    // "ao" is the one create option living in a sub-option group (ao_conf, audio/out/ao.c)
+    // instead of the root MPOpts - and a pre-initialize mpv_set_option() write to it proved
+    // unreliable: the set returned 0, yet the first audio frame later found an empty driver
+    // list and probed for a driver despite it (observed once lost and once honored with identical code
+    // - a race in the initialize window, not a deterministic rule; pre-initialize sets also
+    // fire no option-change callback - mpv_initialize is what registers it). A post-initialize
+    // write is always honored, and ao only matters when the first audio frame opens the
+    // output, so deferring it past initialize - still before any loadfile - costs nothing.
+    const int e2 = g_api.set_option_string(h, "ao", ao_value.c_str());
+    if (e2 < 0) {
+      g_api.terminate_destroy(h);
+      return JS_ThrowInternalError(ctx, "mpv option ao=%s: %s", ao_value.c_str(), g_api.error_string(e2));
+    }
   }
   g.h = h;
   g.wake_app = app;
@@ -760,21 +787,36 @@ JSValue js_destroy(JSContext*, JSValueConst, int, JSValueConst*) {
 
 // --- GL render backend ------------------------------------------------------------------------
 
+// Video-track handling around a render-backend switch.
+//
 // mpv_render_context_free() while the VO holds the context disables video forcefully
 // (vo_libmpv.c): the VO is destroyed (async, via kill_video_async) and the video track
 // ends up deselected ("Video: no video"; audio keeps playing, a video-only file ends).
-// Re-select the default video track so vo_libmpv re-initializes with the new context and
-// video resumes at the current position. Async on purpose: the kill and this command
-// both go through mpctx->dispatch (FIFO), so the re-select runs on the playback thread
-// right after the kill + deselect; a blocking mpv_command() instead takes the core lock
-// on the UI thread and can land after the teardown it is supposed to prevent.
-// "set vid auto": vid is a track-choice option (valid values: no / auto / 0-8190 - a
-// bare "-1" is rejected by the option parser); "auto" re-selects the default track.
-// A no-op when idle or when the file has no video track. The COMMAND_REPLY event is
-// swallowed by pump_mpv's default case.
-void reselect_video_track() {
+// The track is then re-selected so vo_libmpv re-initializes with the new context and
+// video resumes at the current position.
+//
+// Why "set vid no" + "set vid auto" instead of a lone "set vid auto": the switch happens
+// while the selection is already "auto" (-1), and "set vid X" only reaches
+// update_track_switch() when the value changes - m_config_cache_write_opt() reports the
+// change and an unchanged value fires no option-change callback (m_config_frontend.c).
+// A lone "set vid auto" parses fine ("Set property: vid=auto -> 1") but silently does
+// nothing. Cycling "no" first forces both changes:
+//   set vid no   (-1 -> -2): mp_switch_track_n(NULL) -> uninit_video_chain - a clean
+//       deselect: no error_on_track, so it does not trip the !audio && !video ->
+//       PT_ERROR stop in error_on_track (a video-only file survives the switch); it
+//       also releases the render context before the free() below, so the free's async
+//       VO kill becomes a no-op.
+//   set vid auto (-2 -> -1): select_default_track + mark_track_selection(-1) - the VO
+//       re-initializes with the new render context at the current position.
+// Both are async on mpctx->dispatch (the same FIFO as the free's kill_video_async), so
+// they run on the playback thread; a blocking mpv_command() would take the core lock on
+// the UI thread instead. "no" is queued before the context free, "auto" after the new
+// context is in place (so the VO re-init acquires the new context). The COMMAND_REPLY
+// events are swallowed by pump_mpv's default case. No-ops when idle / no video track.
+void queue_vid_command(const char* value) {
   if (!g.h || !g_api.command_async) return;
-  const char* args[] = {"set", "vid", "auto", nullptr};
+  std::fprintf(stderr, "[mmmpv +%" PRId64 "] queuing async 'set vid %s'\n", probe_ms(), value);  // TEMP probe
+  const char* args[] = {"set", "vid", value, nullptr};
   g_api.command_async(g.h, 0, args);
 }
 
@@ -787,7 +829,7 @@ void free_render_ctx() {
 // Switches the mpv render context. "gl" needs a current GL context on this thread (the
 // drawgui UI thread after the first window present) - dg_gl_get_proc_address() returning
 // null is the probe. Freeing the old context kills an active VO; the video track is
-// re-selected afterwards (see reselect_video_track()). Idempotent when already on the
+// re-selected afterwards (see queue_vid_command()). Idempotent when already on the
 // backend with a context. On a GL create failure the SW context is re-created so the
 // session keeps playing.
 JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
@@ -802,6 +844,8 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
   JS_FreeCString(ctx, m);
   if (!valid) return JS_ThrowTypeError(ctx, "mpv.setRenderBackend(\"gl\"|\"sw\")");
   const bool was_gl = g.render_is_gl;
+  std::fprintf(stderr, "[mmmpv +%" PRId64 "] setRenderBackend(%s): was_gl=%d has_ctx=%d\n", probe_ms(),  // TEMP probe
+               want_gl ? "gl" : "sw", (int)was_gl, (int)(g.render != nullptr));
   if (want_gl == was_gl && g.render) {  // idempotent
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
@@ -817,7 +861,9 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
       JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, "no current GL context / GL entry points missing"));
       return o;
     }
-    free_render_ctx();  // kills an active VO; re-selected after the new context is in place
+    queue_vid_command("no");  // clean deselect before the free (see queue_vid_command)
+    free_render_ctx();  // kills an active VO; usually already down after the deselect
+    std::fprintf(stderr, "[mmmpv +%" PRId64 "] GL switch: old ctx freed\n", probe_ms());  // TEMP probe
     mpv_opengl_init_params init{gl_proc_address, nullptr};
     mpv_render_param create_params[] = {
         {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
@@ -826,7 +872,10 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
     };
     const int e = g_api.render_context_create(&g.render, g.h, create_params);
     if (e < 0 || !g.render) {
-      // Restore the SW context so playback survives the failed GL attempt.
+      // Restore the SW context so playback survives the failed GL attempt. The kill and
+      // deselect already happened above, so re-select on the restored context (without
+      // this the track would stay dead: JS's setRenderBackend("sw") demotion hits the
+      // idempotent early return below - mod_mpv is already on SW here).
       const char* api = MPV_RENDER_API_TYPE_SW;
       mpv_render_param sw_params[] = {
           {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(api)},
@@ -835,6 +884,7 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
       const int e2 = g_api.render_context_create(&g.render, g.h, sw_params);
       g.render_is_gl = false;
       gl_delete_video_texture();
+      queue_vid_command("auto");
       JSValue o = JS_NewObject(ctx);
       JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 0));
       JS_SetPropertyStr(ctx, o, "error",
@@ -843,7 +893,8 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
       return o;
     }
     g.render_is_gl = true;
-    reselect_video_track();
+    std::fprintf(stderr, "[mmmpv +%" PRId64 "] GL switch: new GL ctx created, re-selecting video\n", probe_ms());  // TEMP probe
+    queue_vid_command("auto");
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
     JS_SetPropertyStr(ctx, o, "backend", JS_NewString(ctx, "gl"));
@@ -852,6 +903,7 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
   // sw: free the GL context (kills an active VO), delete our texture (drawgui's borrowed
   // slot is released by the caller's next dg_node_set_image_rgba() push - no present can
   // happen between the two calls, both run on the UI thread), then re-create SW.
+  queue_vid_command("no");  // clean deselect before the free (see queue_vid_command)
   free_render_ctx();
   gl_delete_video_texture();
   const char* api = MPV_RENDER_API_TYPE_SW;
@@ -862,13 +914,15 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
   const int e = g_api.render_context_create(&g.render, g.h, create_params);
   g.render_is_gl = false;
   if (e < 0 || !g.render) {
+    // No re-select here: g.render stays null, so the caller's setRenderBackend("sw")
+    // retry is not idempotent and re-runs this path (deselect + create + re-select).
     g.render = nullptr;
     JSValue o = JS_NewObject(ctx);
     JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 0));
     JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, g_api.error_string(e < 0 ? e : MPV_ERROR_GENERIC)));
     return o;
   }
-  reselect_video_track();
+  queue_vid_command("auto");
   JSValue o = JS_NewObject(ctx);
   JS_SetPropertyStr(ctx, o, "ok", JS_NewBool(ctx, 1));
   JS_SetPropertyStr(ctx, o, "backend", JS_NewString(ctx, "sw"));
@@ -904,12 +958,14 @@ JSValue js_render_video_frame_gl(JSContext* ctx, JSValueConst, int argc, JSValue
   // Poll until a frame is ready (bounded ~40 rounds, same convention as the SW path:
   // update() only drains the render context's dispatch queue, no mpv event stealing).
   bool got_frame = false;
-  const char* render_err = nullptr;
+  std::string render_err;
+  static int gl_frame_calls = 0;
+  static bool gl_had_frame = false;
+  ++gl_frame_calls;
   for (int i = 0; i < 40 && !got_frame; ++i) {
     const uint64_t flags = g_api.render_context_update(g.render);
     if (flags & MPV_RENDER_UPDATE_FRAME) {
-      std::string err;
-      if (!gl_ensure_texture(w, h, err)) { render_err = err.c_str(); break; }
+      if (!gl_ensure_texture(w, h, render_err)) break;
       mpv_opengl_fbo fbo{static_cast<int>(g.gl_fbo), w, h, static_cast<int>(GL_RGBA8)};
       int block = 0;  // BLOCK_FOR_TARGET_TIME=0: don't wait on the audio clock inside render
       mpv_render_param render_params[] = {
@@ -929,6 +985,12 @@ JSValue js_render_video_frame_gl(JSContext* ctx, JSValueConst, int argc, JSValue
       break;
     }
   }
+  if (gl_frame_calls <= 3 || gl_frame_calls % 150 == 0 || (got_frame && !gl_had_frame)) {
+    // TEMP probe
+    gl_had_frame = gl_had_frame || got_frame;
+    std::fprintf(stderr, "[mmmpv +%lld] renderGL call=%d %dx%d frame=%d err=%s\n", (long long)probe_ms(), gl_frame_calls, w,
+                 h, (int)got_frame, render_err.empty() ? "-" : render_err.c_str());
+  }
   JSValue o = JS_NewObject(ctx);
   if (got_frame) {
     JS_SetPropertyStr(ctx, o, "frame", JS_NewBool(ctx, 1));
@@ -937,7 +999,7 @@ JSValue js_render_video_frame_gl(JSContext* ctx, JSValueConst, int argc, JSValue
     JS_SetPropertyStr(ctx, o, "h", JS_NewInt32(ctx, h));
   } else {
     JS_SetPropertyStr(ctx, o, "frame", JS_NewBool(ctx, 0));
-    if (render_err) JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, render_err));
+    if (!render_err.empty()) JS_SetPropertyStr(ctx, o, "error", JS_NewString(ctx, render_err.c_str()));
   }
   return o;
 }
@@ -1018,6 +1080,7 @@ bool pump_mpv(JSContext* ctx) {
       }
       case MPV_EVENT_END_FILE: {
         auto* ef = static_cast<mpv_event_end_file*>(ev->data);
+        std::fprintf(stderr, "[mmmpv +%" PRId64 "] EVENT end-file reason=%d error=%d\n", probe_ms(), ef->reason, ef->error);  // TEMP probe
         static const char* const reasons[] = {"eof", "?", "stop", "quit", "error", "redirect"};
         o = JS_NewObject(ctx);
         JS_SetPropertyStr(ctx, o, "event", JS_NewString(ctx, "end-file"));
@@ -1027,6 +1090,7 @@ bool pump_mpv(JSContext* ctx) {
       }
       case MPV_EVENT_LOG_MESSAGE: {
         auto* lm = static_cast<mpv_event_log_message*>(ev->data);
+        if (lm->text) std::fprintf(stderr, "[mpvlog +%lld] %s", (long long)probe_ms(), lm->text);  // TEMP: true-order mirror (event queue order)
         o = JS_NewObject(ctx);
         JS_SetPropertyStr(ctx, o, "event", JS_NewString(ctx, "log"));
         JS_SetPropertyStr(ctx, o, "prefix", JS_NewString(ctx, lm->prefix ? lm->prefix : ""));

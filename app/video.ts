@@ -15,8 +15,10 @@
 // MPV_RENDER_API_TYPE_OPENGL; frames are drawn into a GL texture mod_mpv owns and JS
 // hands the texture name to dg_node_set_image_gl_texture() (drawgui ABI 0.47) - no
 // per-frame CPU copy. The videoRenderer setting (config.json / env MMPLAYER_VIDEO_
-// RENDERER) decides: auto|gpu try GL once the window reports a GL renderer and a GL
-// context is current on the UI thread, cpu stays SW. ANY GL failure (CPU presenter,
+// RENDERER) decides: auto|gpu try GL once the first frame has been displayed - the switch
+// cycles the video track, so it waits for playback to be past loadfile/VO init instead of
+// landing mid-loadfile - and the window reports a GL renderer with a GL context current on
+// the UI thread, cpu stays SW. ANY GL failure (CPU presenter,
 // create/render/push error, RENDERER_CHANGED degrade) falls back to SW permanently
 // for the session - one log line, mpv re-selects the video track (playback position
 // preserved, audio never stops); a setting change clears the latch.
@@ -123,6 +125,8 @@ export function create(host: VideoHost): VideoUi {
   // narrowing); the signals also feed the settings row + about diagnostics.
   let fbLatched = false; // a GL attempt failed: permanent SW for the session (a setting change clears it)
   let modeAt = videoRendererMode(); // setting value modeAt was last evaluated with
+  let sawFrame = false; // a frame was displayed at least once: the GL switch waits for it (tick())
+  let glFrameLogged = false; // the first frame of the active GL activation was logged
 
   // GL -> SW. clearFrame() runs FIRST so drawgui releases the borrowed GL texture slot
   // (its release callback) before mod_mpv deletes the texture on the switch; then
@@ -154,6 +158,7 @@ export function create(host: VideoHost): VideoUi {
     try { r = mpv.setRenderBackend("gl"); } catch (e) { toSw("setRenderBackend: " + (e as Error).message); return; }
     if (!r.ok) { toSw(r.error ?? "setRenderBackend(gl) failed"); return; }
     backendSig.set("gl");
+    glFrameLogged = false;
     log("GL render backend active");
   }
 
@@ -420,6 +425,7 @@ export function create(host: VideoHost): VideoUi {
       return; // no frame yet (decoder starting / audio-only track) or a hard render error
     }
     image.setImageRGBA(f.buf, f.w, f.h, f.w * 4, FMT_RGBA8888);
+    sawFrame = true;
   }
 
   function tickGl() {
@@ -439,6 +445,10 @@ export function create(host: VideoHost): VideoUi {
     // same id re-wraps cheaply. BOTTOM_LEFT: mpv renders bottom-up (no FLIP_Y on render).
     const r = dg.dg_node_set_image_gl_texture(node.handle, f.tex, f.w, f.h, K.DG_GL_ORIGIN_BOTTOM_LEFT);
     if (r < 0) toSw("dg_node_set_image_gl_texture: " + dg.dg_last_error());
+    else if (!glFrameLogged) {
+      glFrameLogged = true;
+      log("GL frame " + f.w + "x" + f.h + " pushed"); // frame-flow proof for the GL path
+    }
   }
 
   function tick() {
@@ -453,7 +463,11 @@ export function create(host: VideoHost): VideoUi {
       if (m === "cpu" && backendSig() === "gl") { toSw("videoRenderer=cpu", false); return; }
     }
     if (backendSig() === "gl") { tickGl(); return; }
-    if (m !== "cpu" && !fbLatched) {
+    // GL attempt: gated on the first displayed frame - the switch cycles the video track
+    // (set vid no/auto), and on the first GL-capable tick that would land mid-loadfile
+    // (track selection, per-file options, the first audio open all in flight); after the
+    // first frame the re-select runs against settled playback (one SW frame in between).
+    if (m !== "cpu" && !fbLatched && sawFrame) {
       tryGl();
       if (backendSig() === "gl") { tickGl(); return; } // GL just came up: first frame (if any) this tick
     }
