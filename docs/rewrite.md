@@ -1,7 +1,7 @@
 # mmplayer 架构（当前状态）
 
 ## 技术栈
-- TypeScript + JSX，运行在 drawgui（v0.6.5 包，ABI 0.46；GL 纹理视频路径要求 ABI ≥ 0.47，本地构建经 `MMPLAYER_DRAWGUI_LOCAL`）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
+- TypeScript + JSX，运行在 drawgui（v0.6.6 包，ABI 0.47；GL 纹理视频路径要求 ABI ≥ 0.47）上：`drawgui/reactive`（signal / computed / effect）、`drawgui/jsx`。
 - 状态集中在 `app/store.ts` 的 signal store；数据层不依赖 UI；派生状态放 `vm.ts`；视图为 `.tsx`，用响应式 props 绑定 signal。
 - 播放用 libmpv，原生模块（mpv/http/media）在 `src/`。`src/mod_mpv.cpp`：dlopen 的 libmpv 客户端，SW 渲染上下文拉帧（`renderVideoFrame`）+ "gl" 渲染后端（`setRenderBackend` / `renderVideoFrameGL`：mpv 渲染进 GL 纹理，入口点经 drawgui 的 `dg_gl_get_proc_address` 加载，切后端后异步 `set vid auto` 重选视频轨——与 VO kill 同走 mpv dispatch FIFO），hwdec 默认 `*-copy`（JS 可按 `videoRenderer` 覆盖为 `auto-safe`）。GL 切换时请求 hwdec 链 `vaapi,vaapi-copy`（有序回退：直连零拷贝 → 解码器侧 copy → 内建软解）并传 native display 参数（EGL 探针 `eglGetCurrentDisplay` → X11 `XOpenDisplay` / Wayland `wl_display_connect` / DRM render fd `MPV_RENDER_PARAM_DRM_DISPLAY_V2`，详见 docs/plan.md“decode→texture 零拷贝”）；`hwdecMode()` 查询 `hwdec-current` 供 JS 显示解码路径。钉住的 libmpv v0.1.4 只编出 drm+vaapi（无 egl/x11/wayland），故本机期望 `copy (vaapi-copy)`——零拷贝需 egl-enabled 重编。
 

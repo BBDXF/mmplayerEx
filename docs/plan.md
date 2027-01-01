@@ -1,6 +1,6 @@
 # mmplayer 现状
 
-v1.5.0（drawgui v0.6.5 ABI 0.46，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
+v1.5.0（drawgui v0.6.6 ABI 0.47，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
 
 ## 已有功能
 - 文件夹扫描（增量）、标签缓存、媒体库（全部 / 音乐 / 视频筛选，音乐页歌手下拉，文件夹分组，“类型”列）、用户歌单。
