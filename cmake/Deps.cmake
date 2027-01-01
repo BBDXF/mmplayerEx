@@ -59,6 +59,10 @@ if(NOT MMPLAYER_DRAWGUI_LOCAL AND DEFINED ENV{MMPLAYER_DRAWGUI_LOCAL})
 endif()
 if(MMPLAYER_DRAWGUI_LOCAL)
   set(DRAWGUI_ROOT "${MMPLAYER_DRAWGUI_LOCAL}")
+  # find_package(drawgui) prefers a cached drawgui_DIR over CMAKE_PREFIX_PATH; pin it to
+  # the local prefix so a switch back to the package (or another prefix) can't be masked
+  # by a stale entry from an earlier configure of this build tree.
+  set(drawgui_DIR "${DRAWGUI_ROOT}/lib/cmake/drawgui" CACHE PATH "drawgui config dir (pinned to MMPLAYER_DRAWGUI_LOCAL)" FORCE)
   message(STATUS "mmplayer: using LOCAL drawgui ${DRAWGUI_ROOT}")
 else()
 # --- drawgui binary package (C ABI library + headers + cmake config) -----------
