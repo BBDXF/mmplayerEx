@@ -4,10 +4,11 @@ import * as mpv from "mpv";
 import { dg } from "drawgui";
 import { VERSION } from "./version.js";
 import { IS_WIN } from "./util.js";
-import { cfg, dataDirInfo, exeDir } from "./config.js";
+import { cfg, dataDirInfo, exeDir, videoRendererMode } from "./config.js";
 import { fontInfo } from "./ctx.js";
 import * as S from "./store.js";
 import * as tray from "./tray.js";
+import * as V from "./video.js";
 
 export const PROJECT_URL = "https://github.com/BBDXF/mmplayer";
 /** plugin spec (audio / video / lyrics) and runnable examples, maintained in the plugin repository */
@@ -57,6 +58,9 @@ export function diagnostics(): string {
     "Font: " + fontInfo.pref + (fontInfo.ok ? "" : " (unavailable, OS default used)"),
     "Proxy: " + proxyMode(),
     "Theme: " + S.themeId() + " (" + (S.dark() ? "dark" : "light") + ")",
+    "Video: renderer=" + videoRendererMode() + ", path=" + (V.backendSig() === "gl" ? "GL texture" : "SW frames") +
+      (V.hwdecSig() ? ", hwdec=" + V.hwdecSig() : "") +
+      (V.fbReasonSig() ? " (fallback: " + V.fbReasonSig() + ")" : ""),
     "Data dir mode: " + dataDirInfo.mode + (dataDirInfo.reason ? " (fallback)" : ""),
     "Tray: " + (tray.available() ? "available" : "unavailable") + ", closeToTray=" + (tray.closeOn() ? "on" : "off"),
     "Plugins: " + pl.length + " (enabled " + pl.filter((p) => p.enabled).length + ", failed " + pl.filter((p) => p.status === "error").length + ")",

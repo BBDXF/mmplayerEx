@@ -49,7 +49,23 @@ D/cache/                                                标签缓存、歌词、
 
 `config.json` 选项 `closeToTray`（布尔，默认 `false`，设置页也有开关）。开启且系统托盘创建成功时，点关闭按钮会把窗口隐藏到托盘而不是退出；播放继续，托盘菜单“显示窗口”找回窗口，“退出”则退出（并保存配置）。没有托盘时（无头驱动、缺少 GTK3 + AppIndicator 支持的 Linux 桌面）该选项无效且设置页不显示此行。点击托盘图标无动作（SDL 限制），请用菜单。
 
-设置页“关于”显示版本（CMake `VERSION`，配置时可用 `-DMMPLAYER_VERSION_SUFFIX=-rcN` 或同名环境变量追加后缀）和数据目录；“复制诊断信息”复制简短报告（版本、字体、代理 host:port、主题、数据目录模式、托盘、插件数量）。设置 `MMPLAYER_DEBUG=1` 时启动会以 `[dbg]` 前缀打印同一报告。
+设置页“关于”显示版本（CMake `VERSION`，配置时可用 `-DMMPLAYER_VERSION_SUFFIX=-rcN` 或同名环境变量追加后缀）和数据目录；“复制诊断信息”复制简短报告（版本、字体、代理 host:port、主题、视频渲染路径、数据目录模式、托盘、插件数量）。设置 `MMPLAYER_DEBUG=1` 时启动会以 `[dbg]` 前缀打印同一报告。
+
+## 视频渲染路径（`config.json`）
+
+`config.json` 选项 `videoRenderer`（字符串，默认 `"auto"`；设置页“播放与窗口”卡片也有 自动 / GPU / CPU 选项）决定 mpv 的视频帧如何上屏；环境变量 `MMPLAYER_VIDEO_RENDERER`（`auto` / `gpu` / `cpu`）优先于配置。
+
+| 值 | 含义 |
+|---|---|
+| `auto`（默认） | 有 GL 时用 GL 路径，任一环节失败则本会话永久回退 SW 帧 |
+| `gpu` | 显式请求 GL 路径（回退行为与 `auto` 相同） |
+| `cpu` | 仅软件帧（`dg_node_set_image_rgba`） |
+
+GL 路径：mpv 渲染 API（`MPV_RENDER_API_TYPE_OPENGL`）把帧画进 `mod_mpv` 持有的 GL 纹理；`video.ts` 用 `DG_GL_ORIGIN_BOTTOM_LEFT` 把纹理名交给 `dg_node_set_image_gl_texture()`（drawgui ABI 0.47），由 drawgui 在 GPU 上采样——每帧不再有 CPU 拷贝。切换在帧循环里懒触发：窗口报告 GL 渲染器（`dg_window_gl_info()`）且 UI 线程有当前 GL 上下文后才尝试；`auto`/`gpu` 在 `mpv.create` 时请求 `hwdec=auto-safe`（GL 渲染 VO 可直接消费硬解帧，互操作失败时 mpv 自行回退 copy）；`cpu` 保持平台 `*-copy` 硬解默认。
+
+回退：任一 GL 失败——CPU 呈现器、渲染上下文创建/渲染错误、纹理推送错误、`renderer_changed`（GL→CPU）降级——打印一行 `[video]` 日志（“SW fallback - <原因>”）并把渲染上下文切回 SW；mpv 重新选回视频轨道（异步 `set vid auto`，排在上下文切换的异步 VO kill 之后），播放位置保留、音频不中断，本会话保持 SW 直到设置变更。改设置（选项 chip）即清除回退闩，下一帧生效；`cpu` 会立即把活动 GL 路径降为 SW。设置行与“复制诊断信息”报告都显示当前路径与回退原因。
+
+构建：GL 路径需要 drawgui ABI ≥ 0.47（`dg_node_set_image_gl_texture()` / `dg_window_gl_info()` / `dg_gl_get_proc_address()`）；所链 drawgui 更旧时 CMake 直接报错并提示。`-DMMPLAYER_DRAWGUI_LOCAL=<安装前缀>`（cmake 选项或环境变量）让构建使用本地 drawgui 安装而非固定包。
 
 ## 在线页选项（`config.json`）
 

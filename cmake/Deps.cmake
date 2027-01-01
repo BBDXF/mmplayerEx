@@ -6,18 +6,18 @@
 
 set(MMPLAYER_DEPS_DIR "${CMAKE_BINARY_DIR}/deps" CACHE PATH "Download/extract cache for pinned deps")
 
-set(DG_VER "0.6.5")
-set(DG_TAG "v0.6.5")
+set(DG_VER "0.6.6")
+set(DG_TAG "v0.6.6")
 set(MMPV_TAG "v0.1.4")
 
 if(WIN32)
   set(DG_PKG "drawgui-${DG_VER}-windows-x64.zip")
-  set(DG_SHA "4f1a4a4a517aecb84a0bc7ef6b6d1d9057b4bd597ac6d42d0c4f87df128a6d52")
+  set(DG_SHA "e55d7a7725b29524648f85531453ac8f390e6c69f0e9115394e68b190d6b795c")
   set(MMPV_PKG "libmmpv-video-win-x86_64.zip")
   set(MMPV_SHA "66958318fd6fb1061755782fafc0d84099ec1d0a23c0b766f7cf47701d8cb1bb")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(DG_PKG "drawgui-${DG_VER}-linux-x64.tar.gz")
-  set(DG_SHA "452355faa2eae87d344f7b55ff160ab74320c750ac8aea58a948e05f7f9f5168")
+  set(DG_SHA "3b3937f98df0af5cd841fb664a5aa2bcf4e3febd39010cd9286f0d9721590c93")
   set(MMPV_PKG "libmmpv-video-linux-x86_64.tar.gz")
   set(MMPV_SHA "6a27b58ac8fa48cb45bdff04ec202fce64409ec5b21dd0bf0f7c04a20ee8c736")
 else()
@@ -59,6 +59,10 @@ if(NOT MMPLAYER_DRAWGUI_LOCAL AND DEFINED ENV{MMPLAYER_DRAWGUI_LOCAL})
 endif()
 if(MMPLAYER_DRAWGUI_LOCAL)
   set(DRAWGUI_ROOT "${MMPLAYER_DRAWGUI_LOCAL}")
+  # find_package(drawgui) prefers a cached drawgui_DIR over CMAKE_PREFIX_PATH; pin it to
+  # the local prefix so a switch back to the package (or another prefix) can't be masked
+  # by a stale entry from an earlier configure of this build tree.
+  set(drawgui_DIR "${DRAWGUI_ROOT}/lib/cmake/drawgui" CACHE PATH "drawgui config dir (pinned to MMPLAYER_DRAWGUI_LOCAL)" FORCE)
   message(STATUS "mmplayer: using LOCAL drawgui ${DRAWGUI_ROOT}")
 else()
 # --- drawgui binary package (C ABI library + headers + cmake config) -----------

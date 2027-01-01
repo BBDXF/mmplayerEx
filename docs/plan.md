@@ -1,6 +1,6 @@
 # mmplayer 现状
 
-v1.5.0（drawgui v0.6.5 ABI 0.46，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
+v1.5.0（drawgui v0.6.6 ABI 0.47，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
 
 ## 已有功能
 - 文件夹扫描（增量）、标签缓存、媒体库（全部 / 音乐 / 视频筛选，音乐页歌手下拉，文件夹分组，“类型”列）、用户歌单。
@@ -21,7 +21,69 @@ v1.5.0（drawgui v0.6.5 ABI 0.46，libmmpv v0.1.4；TS + JSX），架构与模�
 - 无测试套件；验证 = `tsc --noEmit -p app` + 构建 + 无头启动（见 `AGENTS.md`）。
 - 不改 drawgui；缺口记录后最小绕过。
 
-## 缓行方案：视频 GPU 零拷贝（方案 A）
+## 视频 GPU 零拷贝（方案 A：已实现，2027-01）
+状态：**已实现**（分支 `feat/gpu-video`）。drawgui 侧 = `feat/gpu-present` 的 GL 纹理接缝
+（ABI 0.47：`dg_node_set_image_gl_texture` / `dg_window_gl_info` / `dg_gl_get_proc_address`，
+本地构建经 `MMPLAYER_DRAWGUI_LOCAL=/tmp/opencode/dgprefix`，CMake 检查 ABI ≥ 0.47）；
+mmplayer 侧 = `mod_mpv` 的 "gl" 渲染后端 + `video.ts` 的决策/回退。用户可见行为与
+`videoRenderer` 设置见 docs/config.md“Video render path”。
+
+- `mpv.setRenderBackend("gl"|"sw")`：切换渲染上下文。"gl" 需要 UI 线程有当前 GL 上下文
+  （探针 `dg_gl_get_proc_address("glGetString")`，为 null = 窗口还没呈现过，下帧再试）；
+  free 旧 ctx 会杀掉活动 VO（异步 kill + 取消选择），随后以异步命令 `set vid auto` 重选
+  默认视频轨——kill 与命令同走 mpv 的 dispatch FIFO，重选排在 kill 之后（位置保留、音频不停；
+  同步 `mpv_command` 会在 UI 线程拿 core 锁，可能落到 teardown 之后）。
+  GL 创建失败时原生侧自动恢复 SW ctx。
+- `mpv.renderVideoFrameGL({w,h})`：渲染一帧进 FBO 背衬的 RGBA8 纹理（mod_mpv 持有，
+  入口点全部经 `dg_gl_get_proc_address` 加载，drawgui 只借用不删除）；仅当
+  `MPV_RENDER_UPDATE_FRAME` 才渲染，每次渲染后 `report_swap`；JS 以
+  `DG_GL_ORIGIN_BOTTOM_LEFT` 推送纹理名（mpv 自底向上渲染，不翻转）。
+- 回退设计（video.ts）：设置 `videoRenderer` auto|gpu|cpu（env `MMPLAYER_VIDEO_RENDERER`
+  优先）；窗口报告 GL 渲染器且 ctx 就绪才尝试。任一失败（CPU 呈现器 / 创建 / 渲染 /
+  推送错误 / `renderer_changed` GL→CPU 降级）→ 一行日志 + 本会话永久 SW：先
+  `clearFrame()` 让 drawgui 释放借用槽，再切回 SW。设置变更清回退闩、下一帧生效，
+  `cpu` 立即降级。hwdec：auto|gpu 在 create 时 `auto-safe`（GL VO 直接消费硬解帧，
+  mpv 可自行回退 copy），cpu 保持平台 `*-copy` 默认；WSL `setup_hwdec_env` 钉住不变。
+  GL 切换时升级为 `vaapi,vaapi-copy` 链 + native display 参数，见下节。
+- 33ms 轮询不变（`FRAME_MS`）；GL 帧只在 `MPV_RENDER_UPDATE_FRAME` 时渲染，无新帧不重推。
+
+### decode→texture 零拷贝（hwdec 链 + native display，2027-01）
+GL 切换时 mod_mpv 请求硬解链与 native display 参数（`js_set_render_backend` GL 分支）：
+
+- **hwdec 链**：GL ctx 创建成功后 `mpv_set_option_string("hwdec", "vaapi,vaapi-copy")`
+  （非 Windows）——逗号列表 = 有序回退（vd_lavc `select_and_set_hwdec` 按序尝试，失败记入
+  `attempted_hwdecs`）：`vaapi` 直连（零拷贝，需 render context 注册 VAAPI 设备）→
+  `vaapi-copy`（解码器侧建设备，无需 VO 设备）→ mpv 内建软解（`hwdec-software-fallback`，
+  默认 3 次）。随后的 `set vid auto` 重选视频轨，decoder 重 init 时重读选项，播放不中断；
+  选项在 create 之后才写，GL 创建失败不留残值。链在 SW ctx 上同样成立（vaapi 直连无设备
+  失败、vaapi-copy 照常解码），GL→SW 无需还原；每次 GL 切换重新生效。
+- **native display 参数**（`acquire_gl_native()`，UI 线程、GL ctx 创建时，一次性）：EGL 探针
+  `eglGetCurrentDisplay`（先 `dg_gl_get_proc_address`，SDL GL loader 不导出 EGL 符号时
+  dlopen `libEGL.so.1` 兜底）——非 null = 当前是 EGL 上下文 → 传平台显示：
+  `WAYLAND_DISPLAY` 已设（且 `SDL_VIDEODRIVER` 非 x11）→ `wl_display_connect(NULL)`
+  （dlopen libwayland-client），否则 `XOpenDisplay(NULL)`（dlopen libX11，main.cpp 错误
+  handler 先例；drawgui 不暴露 SDL_Window*，SDL pointer-property 路线没有句柄可查，
+  XOpenDisplay 是侵入最小的拿 Display* 方式）。无 EGL 上下文（GLX/无）→ 跳过 X11/WL，
+  只传 DRM。参数形态：`MPV_RENDER_PARAM_X11_DISPLAY` / `WL_DISPLAY` 存指针原值
+  （native_resource_map size=0），`MPV_RENDER_PARAM_DRM_DISPLAY_V2` 在 create 时 memcpy
+  结构体（栈上构造即可；vaapi 只读 `render_fd`）。句柄/fd 不关（进程生命周期，同 WSL
+  dlopen 钉住约定）。DRM render node：`/dev/dri/renderD128` 优先，否则扫 `/dev/dri/renderD*`
+  （O_RDWR → O_RDONLY）。
+- **可观测性**：`mpv.hwdecMode()` → `{mode, label}`（mode = mpv `hwdec-current`，解码器
+  未出帧时属性不可用，同样映射 "no"；label = `zero-copy (vaapi)` / `copy (vaapi-copy)` /
+  `software`）。video.ts 在首个 GL 帧记一行 `[video] hwdec: <label>`（MMPLAYER_LOG /
+  MMPLAYER_DEBUG 门控）并写 `hwdecSig`（toSw 清空）；about.ts 诊断 Video 行显示
+  `hwdec=<label>`。
+- **诚实说明（钉住的 libmpv v0.1.4）**：该构建 meson 配置 egl/x11/wayland/gbm 全关、
+  仅 drm+vaapi+vaapi-drm 开（libplacebo 静态链接）；libmpv GL render ctx 走老 GL 渲染器
+  （RA_GL），`ra_pl_get()`=NULL，vaapi interop 只编出 `dmabuf_interop_pl`（需 libplacebo
+  GPU）→ **GL ctx 上注册不了任何 hwdec 设备 → vaapi 直连永远选不上 → 本构建期望模式为
+  `copy (vaapi-copy)` 或 `software`**。零拷贝需 egl/x11(+wayland) 重编 libmpv；native
+  display 参数照传（未消费的 native resource 是惰性的），未来 egl-enabled 构建 / native
+  Linux 才消费。WSL2（vgem renderD128 + `LIBVA_DRIVER_NAME=d3d12`）因此只能证明回退路径
+  （vaapi-copy，同 c7758ef 的验证结论）。
+
+### 实现前分析（存档）
 当前一帧（1080p RGBA ≈ 8MB）的路径：GPU 解码（vaapi d3d12-copy）→ 拷回 sysmem →
 mpv SW render 转 RGBA → bridge → `dg_node_set_image_rgba`（catalog 拷贝一份）→
 Skia CPU 光栅混进 UI 帧 → SDL 窗口表面呈现。瓶颈不在 mpv 在呈现层：drawgui 刻意

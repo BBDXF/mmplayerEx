@@ -4,7 +4,7 @@ import * as mpv from "mpv";
 import * as sys from "sys";
 import { dbg, DEBUG, base, shuffleInPlace, log } from "./util.js";
 import type { PlayerState, PlayMode, Track } from "./model.js";
-import { cfg, saveConfigSoon, loadQueue, saveQueueSoon, saveConfig, saveQueue } from "./config.js";
+import { cfg, saveConfigSoon, loadQueue, saveQueueSoon, saveConfig, saveQueue, videoRendererMode } from "./config.js";
 import { ensureTrack } from "./library.js";
 import { isOnline, onlineTrack, onlineMapOf, loadOnlineMap } from "./online.js";
 import * as video from "./video.js";
@@ -45,6 +45,10 @@ export function init() {
   const vopt: Record<string, string> = {};
   if (ao) vopt["ao"] = ao;
   if (dump) { vopt["vid"] = "auto"; vopt["vo"] = "libmpv"; } // dump probe: select a video track and route it to the SW render API
+  // GL render path: allow hardware decode - vo_libmpv's GL backend consumes hw frames
+  // directly (mpv falls back to copy on its own if the interop fails). cpu/SW keeps
+  // mod_mpv's platform default (*-copy: the SW render VO needs CPU-side frames).
+  if (videoRendererMode() !== "cpu") vopt["hwdec"] = "auto-safe";
   mpv.create(vopt);
   mpv.setProperty("volume", pl.volume);
   mpv.setProperty("mute", pl.muted);

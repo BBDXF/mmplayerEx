@@ -3,7 +3,7 @@ import * as ui from "drawgui";
 import { render } from "drawgui/jsx";
 import { effect, untrack } from "drawgui/reactive";
 import * as L from "./library.js";
-import { dataDirInfo } from "./config.js";
+import { dataDirInfo, cfg, saveConfigSoon, videoRendererMode } from "./config.js";
 import { THEMES } from "./themes.js";
 import * as S from "./store.js";
 import { ICON, app } from "./ctx.js";
@@ -12,6 +12,7 @@ import * as tray from "./tray.js";
 import * as sys from "sys";
 import { signal } from "drawgui/reactive";
 import * as A from "./about.js";
+import * as V from "./video.js";
 
 export function create(parent: ui.Node, { onAdd, onTheme, onPickTheme }: { onAdd: () => void; onTheme: () => void; onPickTheme: (id: string) => void }) {
   let root!: ui.Box, folders!: ui.List, add!: ui.Button, rescan!: ui.Button, theme!: ui.Button, progress!: ui.Text;
@@ -34,6 +35,11 @@ export function create(parent: ui.Node, { onAdd, onTheme, onPickTheme }: { onAdd
   };
   const copied = signal("");
   const lic = signal(""); // licences folder, resolved when the page is shown
+  // video render path (cfg.videoRenderer): chips write the config; video.ts polls the
+  // setting per frame tick, so a change takes effect on the next frame (and clears its
+  // GL fallback latch). The row's desc reads the frame loop's own state (signals).
+  const rendSig = signal(videoRendererMode());
+  const setRenderer = (m: "auto" | "gpu" | "cpu") => { cfg.videoRenderer = m; saveConfigSoon(); rendSig.set(m); };
   effect(() => { if (S.view().kind === "settings") lic.set(A.licensesPath()); });
   const sw = (title: string, desc: any, ctl: any, vis?: () => boolean) => (
     <box class="set-row" direction="row" align="center" width="100%" min_height={56} gap={16} padding_l={16} padding_r={16} padding_t={8} padding_b={8} shrink={0} visible={vis}>
@@ -75,6 +81,15 @@ export function create(parent: ui.Node, { onAdd, onTheme, onPickTheme }: { onAdd
           <text class="section-title set-head" width="100%" padding_l={16} padding_t={16} padding_b={4} text="播放与窗口" />
           {sw("关闭窗口时最小化到托盘", () => (tray.closeOn() ? "已开启：关闭窗口后继续在托盘播放，可用托盘菜单“显示窗口”找回" : "已关闭：关闭窗口即退出"),
             <switch shrink={0} checked={() => tray.closeOn()} onToggle={() => tray.setCloseToTray(!tray.closeOn.peek())} />)}
+          {div()}
+          {sw("视频渲染路径", () => (V.backendSig() === "gl"
+            ? "GPU：mpv 将视频帧直接渲染进 GL 纹理（零拷贝）"
+            : "CPU：mpv 软件渲染帧" + (V.fbReasonSig() ? "（GL 回退：" + V.fbReasonSig() + "）" : "")),
+            <box class="set-seg" direction="row" gap={8} shrink={0}>
+              <button class={() => "chip" + (rendSig() === "auto" ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text="自动" onActivate={() => setRenderer("auto")} />
+              <button class={() => "chip" + (rendSig() === "gpu" ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text="GPU" onActivate={() => setRenderer("gpu")} />
+              <button class={() => "chip" + (rendSig() === "cpu" ? " on" : "")} height={30} padding_l={14} padding_r={14} shrink={0} text="CPU" onActivate={() => setRenderer("cpu")} />
+            </box>)}
         </box>
 
         <box class="set-card" direction="column" width="100%" shrink={0}>

@@ -10,6 +10,21 @@ declare module "mpv" {
   export function renderToFile(o: { w: number; h: number; format?: string; path: string }): { bytes: number } | { frame: false; error?: string };
   /** one SW-rendered frame: {buf, w, h}, or {frame: false} when no frame is ready yet */
   export function renderVideoFrame(o: { w: number; h: number; format?: string }): { buf: ArrayBuffer; w: number; h: number } | { frame: false };
+  /** switch the mpv render context: "gl" renders into a GL texture (needs a current GL
+   * context - the drawgui UI thread after the first present), "sw" the software path.
+   * Frees the old context and re-selects the video track (playback position preserved).
+   * {ok: true, backend} | {ok: false, error} */
+  export function setRenderBackend(mode: "gl" | "sw"): { ok: boolean; backend?: string; error?: string; sw_restore_failed?: boolean };
+  /** one GL-rendered frame: {frame: true, tex, w, h} (hand `tex` to
+   * dg_node_set_image_gl_texture with DG_GL_ORIGIN_BOTTOM_LEFT), or {frame: false} when
+   * no new frame is ready (the texture keeps the last one - no re-push needed) */
+  export function renderVideoFrameGL(o: { w: number; h: number }): { frame: true; tex: number; w: number; h: number } | { frame: false; error?: string };
+  /** the active render backend: "gl" | "sw" | null when none is created */
+  export function renderBackend(): string | null;
+  /** which decode path the video decoder selected: {mode, label} - mode is mpv's
+   * "hwdec-current" ("no" = software / nothing decoded yet), label the human form
+   * ("zero-copy (vaapi)" | "copy (vaapi-copy)" | "software") */
+  export function hwdecMode(): { mode: string; label: string };
   export function destroy(): void;
 }
 declare module "http" {

@@ -27,6 +27,17 @@ if(NOT MMPLAYER_VERSION_SUFFIX AND DEFINED ENV{MMPLAYER_VERSION_SUFFIX})
 endif()
 configure_file(app/version.ts.in "${CMAKE_CURRENT_SOURCE_DIR}/app/version.ts" @ONLY)
 find_package(drawgui CONFIG REQUIRED COMPONENTS js)
+# The GL texture video path (mod_mpv's "gl" render backend) needs drawgui ABI 0.47:
+# dg_node_set_image_gl_texture() / dg_window_gl_info() / dg_gl_get_proc_address().
+file(STRINGS "${DRAWGUI_ROOT}/include/drawgui/abi/drawgui.h" _dg_abi_line REGEX "^#define DG_ABI_VERSION_MINOR [0-9]")
+string(REGEX REPLACE "^#define DG_ABI_VERSION_MINOR ([0-9]+).*$" "\\1" MMPLAYER_DG_ABI_MINOR "${_dg_abi_line}")
+if(NOT MMPLAYER_DG_ABI_MINOR MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "cannot parse DG_ABI_VERSION_MINOR from ${DRAWGUI_ROOT}/include/drawgui/abi/drawgui.h")
+endif()
+if(MMPLAYER_DG_ABI_MINOR LESS 47)
+  message(FATAL_ERROR "drawgui ABI 0.${MMPLAYER_DG_ABI_MINOR} < 0.47 (GL texture video path needs dg_node_set_image_gl_texture et al.) - install a newer drawgui, e.g. MMPLAYER_DRAWGUI_LOCAL=<prefix> with ABI >= 0.47")
+endif()
+message(STATUS "mmplayer: drawgui ABI 0.${MMPLAYER_DG_ABI_MINOR} (>= 0.47)")
 find_package(CURL REQUIRED)
 if(UNIX)
   # libdrawgui.so links SDL3 privately, but the Linux linker still wants to resolve it

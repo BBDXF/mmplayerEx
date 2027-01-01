@@ -1,6 +1,6 @@
 // Persistent settings (config dir) and caches (cache dir), JSON written atomically.
 import * as sys from "sys";
-import type { Config, QueueDoc } from "./model.js";
+import type { Config, QueueDoc, VideoRenderer } from "./model.js";
 import * as ui from "drawgui";
 import { norm, home, debounce, dbg } from "./util.js";
 
@@ -71,7 +71,7 @@ export function writeJson(path: string, obj: unknown, pretty = false) {
 
 const DEFAULTS: Config = {
   dark: false, theme: "fluent2", folders: [], volume: 100, muted: false, mode: "seq",
-  current: -1, pos: 0, lastFolder: "",
+  current: -1, pos: 0, lastFolder: "", videoRenderer: "auto",
 };
 export const cfg: Config = { ...DEFAULTS, ...readJson(configDir() + "/config.json", {}) };
 if (typeof cfg.proxy === "string") sys.setProxy(cfg.proxy.trim());
@@ -80,6 +80,16 @@ if (!Array.isArray(cfg.folders)) cfg.folders = [];
 if (cfg.lastFolder && !cfg.folders.length) cfg.folders = [cfg.lastFolder]; // migrate the old single folder
 delete cfg.lastFolder;
 for (const k of ["win", "view", "sort", "cols", "scroll"]) delete cfg[k]; // UI layout is no longer persisted (older config files)
+
+/** effective video render path: env MMPLAYER_VIDEO_RENDERER overrides the setting (like
+ * MMPLAYER_AO); an invalid value falls back to "auto". Read live (the settings row can
+ * change it while running); video.ts polls it per frame tick and resets its GL fallback
+ * latch when it changes. */
+const RENDERER_ENV = (sys.getenv("MMPLAYER_VIDEO_RENDERER") ?? "").trim().toLowerCase();
+export const videoRendererMode = (): VideoRenderer =>
+  RENDERER_ENV === "gpu" || RENDERER_ENV === "cpu" ? RENDERER_ENV
+    : cfg.videoRenderer === "gpu" || cfg.videoRenderer === "cpu" ? cfg.videoRenderer
+      : "auto";
 
 export const saveConfig = () => writeJson(configDir() + "/config.json", cfg, true);
 export const saveConfigSoon = debounce(saveConfig, 800);
