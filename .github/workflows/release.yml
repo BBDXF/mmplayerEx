@@ -99,7 +99,14 @@ jobs:
       - name: Install runtime libraries
         run: |
           apt-get update
-          pick() { for p in "$@"; do if apt-cache show "$p" >/dev/null 2>&1; then echo "$p"; return; fi; done; return 1; }
+          # Prefer the first package that is an installable candidate (a name can be a
+          # virtual package on newer Ubuntu, e.g. libasound2 -> libasound2t64).
+          pick() {
+            for p in "$@"; do
+              if apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [^ (]'; then echo "$p"; return 0; fi
+            done
+            return 1
+          }
           apt-get install -y --no-install-recommends \
             $(pick libfontconfig1) $(pick libfreetype6) $(pick libgl1) $(pick libegl1) \
             $(pick libx11-6) $(pick libxext6) $(pick libxrandr2) $(pick libxcursor1) \
