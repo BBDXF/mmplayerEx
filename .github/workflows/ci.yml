@@ -7,20 +7,63 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Same fixed old base as the release workflow: Debian 12 (glibc 2.36).
+    # SDL3 is compiled from a pinned source release (no distro libsdl3-dev needed).
+    container: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 45
+    env:
+      SDL3_VERSION: 3.4.22
+      SDL3_SHA256: 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+      PKG_CONFIG_PATH: /usr/local/lib/pkgconfig:/usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/share/pkgconfig
     steps:
+      - name: Install container prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl xz-utils
+
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install dependencies
         run: |
-          for i in 1 2 3; do sudo apt-get update && break || sleep 10; done
-          for i in 1 2 3; do
-            sudo apt-get install -y --no-install-recommends ninja-build libsdl3-dev libcurl4-openssl-dev \
-              fonts-noto-cjk libpulse0 libpipewire-0.3-0 libfreetype6 libfontconfig1 python3 && break || sleep 15
-          done
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libcurl4-openssl-dev fonts-noto-cjk \
+            libpulse0 libpipewire-0.3-0 libfreetype6 libfontconfig1 python3 \
+            libgl-dev libegl-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libxinerama-dev libxxf86vm-dev \
+            libxtst-dev libxrender-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libdrm-dev libgbm-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - name: Build SDL3 from source
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/SDL3.tar.gz \
+            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
+          echo "${SDL3_SHA256}  /tmp/SDL3.tar.gz" | sha256sum -c -
+          rm -rf /tmp/sdl3-src /tmp/sdl3-build && mkdir -p /tmp/sdl3-src
+          tar -xzf /tmp/SDL3.tar.gz -C /tmp/sdl3-src --strip-components=1
+          cmake -S /tmp/sdl3-src -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_TEST_LIBRARY=OFF
+          cmake --build /tmp/sdl3-build
+          cmake --install /tmp/sdl3-build
+          mkdir -p /usr/local/share/licenses/SDL3
+          cp /tmp/sdl3-src/LICENSE.txt /usr/local/share/licenses/SDL3/LICENSE.txt
+          ldconfig
       - name: Install esbuild
         run: npm i -g esbuild
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/usr/local
       - name: Typecheck
         run: npx -y -p typescript tsc --noEmit -p app
       - name: Build

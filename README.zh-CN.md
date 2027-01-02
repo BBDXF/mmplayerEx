@@ -3,7 +3,7 @@
 [English](README.md)
 
 便携桌面音乐 + 视频播放器：[drawgui](https://github.com/BBDXF/drawgui) 界面 + QuickJS（JS 应用逻辑）+ libmpv（[libmmpv](https://github.com/BBDXF/libmmpv)）。
-状态：**v1.6.0**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
+状态：**v1.6.1**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
 
 ## 功能
 - 本地**音乐与视频**库：多文件夹、增量扫描、标签/封面/时长缓存；侧栏 全部 / 音乐 / 视频 筛选（音乐页另有歌手下拉）、文件夹分组、歌单；“类型”列标记音频 / 视频（封面位置在真实图片加载前显示默认的音乐 / 视频图标）；行上右键：播放 / 加入歌单 / 详细信息（标签、文件信息，已加载曲目还有编码 / 码率 / 分辨率）；播放队列与四种播放模式；搜索（支持拼音与首字母）。
@@ -22,7 +22,7 @@
 - **安装发布包后无法打开**：全新的 WSL 发行版常缺系统运行库。先用 `LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so | grep "not found"` 看缺哪些，再安装：Arch `sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl`；Debian/Ubuntu（包名因版本而异）`sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl`。`run.sh` 会列出缺失的库，并在 WSLg 下自动设置 `PULSE_SERVER`。（[#2](https://github.com/BBDXF/mmplayerEx/issues/2)）
 
 ## 构建（Linux）
-需要：cmake ≥ 3.20、ninja/make、g++（C++20）、libcurl 开发包（`libcurl4-openssl-dev`）、python3、运行时 SDL3 ≥ 3.2（`libsdl3-dev`，或用 `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` 指向自编译版本），以及 libmpv 需要的 libpulse/libpipewire。video profile 的 libmpv 运行时另需 libva/libva-drm/libdrm/libdisplay-info（VA-API 硬件解码；主流桌面发行版均已自带）。
+需要：cmake ≥ 3.20、ninja/make、g++（C++20）、libcurl 开发包（`libcurl4-openssl-dev`）、python3、SDL3 ≥ 3.2（`libsdl3-dev`，或用 `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` 指向自编译版本；发布包在 CI 中从源码编译 SDL3 并随包附带），以及 libmpv 需要的 libpulse/libpipewire 运行库。video profile 的 libmpv 运行时另需 libva/libva-drm（VA-API 硬件解码；主流桌面发行版均有）。libdisplay-info 随 libmpv 附带（各发行版 soname 不同），无需系统安装。
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
@@ -31,7 +31,7 @@ build/bin/mmplayer ~/Music
 依赖（drawgui、libmmpv、quickjs-ng）会下载到 `build/deps` 并校验 SHA256。
 
 ## Linux 打包
-构建后运行 `scripts/package-linux.sh`，生成 `dist/mmplayer-linux-x64{,.tar.gz}`（RPATH `$ORIGIN/../lib`，包含 libdrawgui、libdrawgui_js、libmpv、libSDL3、许可证、`run.sh`）。若找不到 `libSDL3.so.0`，设置 `SDL3_LIB_DIR`。包根目录另含 `mmplayer.desktop` 与 `mmplayer.png`（修改 `Exec=` 后复制到 `~/.local/share/applications` 与 `~/.local/share/icons/hicolor/256x256/apps`）。图标资源在 `assets/`，用 `tools/make_icons.py` 重新生成；Windows exe 为 GUI 子系统（无黑窗口）并内嵌图标（可用 `tools/check_pe.py` 检查）。
+构建后运行 `scripts/package-linux.sh`，生成 `dist/mmplayer-linux-x64{,.tar.gz}`（RPATH `$ORIGIN/../lib`，包含 libdrawgui、libdrawgui_js、libmpv、libdisplay-info、libSDL3、许可证、`run.sh`）。若找不到 `libSDL3.so.0`，设置 `SDL3_LIB_DIR`。发布包在 Debian 12（glibc 2.36）上构建，SDL3 3.4.22 从源码编译，可运行于 Debian 12/13、Ubuntu 24.04+、Arch 等现代 glibc 发行版（Ubuntu 22.04 为 glibc 2.35，不支持）。包根目录另含 `mmplayer.desktop` 与 `mmplayer.png`（修改 `Exec=` 后复制到 `~/.local/share/applications` 与 `~/.local/share/icons/hicolor/256x256/apps`）。图标资源在 `assets/`，用 `tools/make_icons.py` 重新生成；Windows exe 为 GUI 子系统（无黑窗口）并内嵌图标（可用 `tools/check_pe.py` 检查）。
 
 ## 构建（Windows，MSVC + vcpkg）
 ```

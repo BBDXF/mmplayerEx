@@ -1,7 +1,7 @@
 # mmplayer
 
 Portable desktop music + video player: [drawgui](https://github.com/BBDXF/drawgui) UI + QuickJS (JS app logic) + libmpv ([libmmpv](https://github.com/BBDXF/libmmpv)).
-Status: **v1.6.0** — see [docs/plan.md](docs/plan.md).
+Status: **v1.6.1** — see [docs/plan.md](docs/plan.md).
 
 [简体中文](README.zh-CN.md)
 
@@ -26,9 +26,8 @@ Platforms: Linux x64, Windows x64 (Windows basics verified on a real machine). "
 - **Does not start after installing the release package**: a fresh WSL distro often lacks the system runtime libraries. See which are missing with `LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so | grep "not found"` and install them: Arch `sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl`; Debian/Ubuntu (names vary by release) `sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl`. `run.sh` lists the missing libraries and sets `PULSE_SERVER` for WSLg automatically. ([#2](https://github.com/BBDXF/mmplayerEx/issues/2))
 
 ## Build (Linux)
-Needs: cmake ≥ 3.20, ninja/make, g++ (C++20), libcurl dev (`libcurl4-openssl-dev`), python3, system SDL3 ≥ 3.2 at runtime
-(`libsdl3-dev`; or `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` to your own build), and libpulse/libpipewire runtime libs for libmpv.
-The video-profile libmpv additionally needs libva/libva-drm/libdrm/libdisplay-info at runtime (VA-API hardware decode; mainstream desktop installs have them).
+Needs: cmake ≥ 3.20, ninja/make, g++ (C++20), libcurl dev (`libcurl4-openssl-dev`), python3, SDL3 ≥ 3.2 (`libsdl3-dev`, or `CMAKE_PREFIX_PATH` + `LD_LIBRARY_PATH` pointing to your own build; the release package compiles SDL3 from source and bundles it), and libpulse/libpipewire runtime libs for libmpv.
+The video-profile libmpv additionally needs libva/libva-drm at runtime (VA-API hardware decode; mainstream desktop installs have them). libdisplay-info is shipped with libmpv (its soname differs across distros), so no system libdisplay-info is needed.
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
@@ -37,7 +36,7 @@ build/bin/mmplayer ~/Music          # run the player on a folder
 Dependencies (drawgui, libmmpv, quickjs-ng) are downloaded into `build/deps` with SHA256 verification.
 
 ## Linux package
-`scripts/package-linux.sh` (after building) creates `dist/mmplayer-linux-x64{,.tar.gz}` (RPATH `$ORIGIN/../lib`, bundles libdrawgui, libdrawgui_js, libmpv, libSDL3, licenses, `run.sh`). Set `SDL3_LIB_DIR` to the dir with `libSDL3.so.0` if not auto-found. The package root also holds `mmplayer.desktop` + `mmplayer.png` (edit `Exec=`, copy to `~/.local/share/applications` and `~/.local/share/icons/hicolor/256x256/apps`). Icon assets: `assets/`, regenerate with `tools/make_icons.py`; Windows exe is a GUI-subsystem app with embedded icon (`tools/check_pe.py` inspects it).
+`scripts/package-linux.sh` (after building) creates `dist/mmplayer-linux-x64{,.tar.gz}` (RPATH `$ORIGIN/../lib`, bundles libdrawgui, libdrawgui_js, libmpv, libdisplay-info, libSDL3, licenses, `run.sh`). Set `SDL3_LIB_DIR` to the dir with `libSDL3.so.0` if not auto-found. The release packages are built on Debian 12 (glibc 2.36) with SDL3 3.4.22 compiled from source, so they run on Debian 12/13, Ubuntu 24.04+, Arch and other glibc-based modern distros (Ubuntu 22.04 is glibc 2.35 and is not supported). The package root also holds `mmplayer.desktop` + `mmplayer.png` (edit `Exec=`, copy to `~/.local/share/applications` and `~/.local/share/icons/hicolor/256x256/apps`). Icon assets: `assets/`, regenerate with `tools/make_icons.py`; Windows exe is a GUI-subsystem app with embedded icon (`tools/check_pe.py` inspects it).
 
 ## Build (Windows, MSVC + vcpkg)
 ```

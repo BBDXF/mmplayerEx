@@ -7,33 +7,133 @@ on:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Fixed old base: Debian 12 (glibc 2.36) so the package runs on more Linux distros.
+    # SDL3 is compiled from a pinned source release and bundled into the package.
+    container: debian:bookworm
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 45
+    env:
+      SDL3_VERSION: 3.4.22
+      SDL3_SHA256: 60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
+      PKG_CONFIG_PATH: /usr/local/lib/pkgconfig:/usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/share/pkgconfig
     steps:
+      - name: Install container prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl xz-utils
+
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install dependencies
         run: |
-          for i in 1 2 3; do sudo apt-get update && break || sleep 10; done
-          for i in 1 2 3; do
-            sudo apt-get install -y --no-install-recommends ninja-build libsdl3-dev libcurl4-openssl-dev \
-              fonts-noto-cjk libpulse0 libpipewire-0.3-0 libfreetype6 libfontconfig1 python3 && break || sleep 15
-          done
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config \
+            libcurl4-openssl-dev fonts-noto-cjk \
+            libpulse0 libpipewire-0.3-0 libfreetype6 libfontconfig1 python3 \
+            libgl-dev libegl-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxfixes-dev libxss-dev libxinerama-dev libxxf86vm-dev \
+            libxtst-dev libxrender-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libdecor-0-dev \
+            libdrm-dev libgbm-dev libudev-dev libdbus-1-dev libibus-1.0-dev
+      - name: Build SDL3 from source
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/SDL3.tar.gz \
+            "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/SDL3-${SDL3_VERSION}.tar.gz"
+          echo "${SDL3_SHA256}  /tmp/SDL3.tar.gz" | sha256sum -c -
+          rm -rf /tmp/sdl3-src /tmp/sdl3-build && mkdir -p /tmp/sdl3-src
+          tar -xzf /tmp/SDL3.tar.gz -C /tmp/sdl3-src --strip-components=1
+          cmake -S /tmp/sdl3-src -B /tmp/sdl3-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_TEST_LIBRARY=OFF
+          cmake --build /tmp/sdl3-build
+          cmake --install /tmp/sdl3-build
+          mkdir -p /usr/local/share/licenses/SDL3
+          cp /tmp/sdl3-src/LICENSE.txt /usr/local/share/licenses/SDL3/LICENSE.txt
+          ldconfig
       - name: Install esbuild
         run: npm i -g esbuild
       - name: Version suffix
         run: |
           case "${GITHUB_REF_NAME}" in v*-*) echo "MMPLAYER_VERSION_SUFFIX=-${GITHUB_REF_NAME#*-}" >> "$GITHUB_ENV";; esac
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/usr/local
       - name: Build
         run: cmake --build build
       - name: Package
         run: |
-          SDL3_LIB_DIR="$(dirname "$(dpkg -L libsdl3-0 | grep -m1 '/libSDL3\.so\.0$')")" \
+          SDL3_LIB_DIR="$(dirname "$(find /usr/local -name 'libSDL3.so.0' | head -1)")" \
             BUILD_DIR=build scripts/package-linux.sh
       - uses: actions/upload-artifact@v4
         with:
           name: mmplayer-linux-x64
           path: dist/mmplayer-linux-x64.tar.gz
+
+  linux-compat:
+    needs: linux
+    # Smoke-test the packaged Linux tarball on several distro baselines: the build
+    # base (Debian 12, glibc 2.36) and newer glibc / different lib sonames.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:bookworm, ubuntu:24.04, debian:trixie]
+    container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mmplayer-linux-x64
+      - name: Install runtime libraries
+        run: |
+          apt-get update
+          pick() { for p in "$@"; do if apt-cache show "$p" >/dev/null 2>&1; then echo "$p"; return; fi; done; return 1; }
+          apt-get install -y --no-install-recommends \
+            $(pick libfontconfig1) $(pick libfreetype6) $(pick libgl1) $(pick libegl1) \
+            $(pick libx11-6) $(pick libxext6) $(pick libxrandr2) $(pick libxcursor1) \
+            $(pick libxi6) $(pick libxfixes3) $(pick libxss1) $(pick libxinerama1) \
+            $(pick libxxf86vm1) $(pick libxkbcommon0) $(pick libwayland-client0) \
+            $(pick libdecor-0-0) $(pick libdrm2) $(pick libgbm1) $(pick libudev1) \
+            $(pick libdbus-1-3) $(pick libibus-1.0-5) \
+            $(pick libpulse0 libpulse0t64) $(pick libpipewire-0.3-0 libpipewire-0.3-0t64) \
+            $(pick libasound2 libasound2t64) $(pick libva2) $(pick libva-drm2) \
+            $(pick libcurl4 libcurl4t64) \
+            fontconfig $(pick fonts-dejavu-core)
+      - name: Extract and run headless
+        run: |
+          set -euo pipefail
+          tar -xzf mmplayer-linux-x64.tar.gz
+          cd mmplayer-linux-x64
+          echo "--- ldd check ---"
+          if LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libdrawgui.so.0 lib/libdrawgui_js.so.0 \
+              lib/libmpv.so.2 lib/libSDL3.so.0 lib/libdisplay-info.so.* \
+              | grep 'not found'; then echo "missing shared libraries"; exit 1; fi
+          echo "--- libraries ---"
+          LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so.2 | sed -n '1,80p'
+          export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d)
+          chmod 700 "$XDG_RUNTIME_DIR"
+          set +e
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy MMPLAYER_AO=null \
+            timeout -s KILL 8 ./run.sh > /tmp/run.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/run.log
+          case "$rc" in
+            124|137) echo "OK: stayed alive for 8s headless" ;;
+            *) echo "unexpected exit code: $rc"; exit 1 ;;
+          esac
 
   windows:
     runs-on: windows-latest
@@ -83,7 +183,7 @@ jobs:
           path: dist/mmplayer-windows-x64.zip
 
   publish:
-    needs: [linux, windows]
+    needs: [linux, linux-compat, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

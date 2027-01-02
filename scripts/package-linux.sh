@@ -13,7 +13,7 @@ MP="$(echo "$B"/deps/libmmpv/*)"                         # pinned libmmpv packag
 
 find_sdl() {
   local d
-  for d in "${SDL3_LIB_DIR:-}" ${SDL3_PREFIX:+"$SDL3_PREFIX/lib"} "$HOME"/.local/opt/sdl3-*/lib /usr/lib /usr/lib64 /usr/lib/x86_64-linux-gnu; do
+  for d in "${SDL3_LIB_DIR:-}" ${SDL3_PREFIX:+"$SDL3_PREFIX/lib"} "$HOME"/.local/opt/sdl3-*/lib /usr/local/lib /usr/local/lib64 /usr/lib /usr/lib64 /usr/lib/x86_64-linux-gnu; do
     [ -n "$d" ] && [ -e "$d/libSDL3.so.0" ] && { echo "$d"; return; }
   done
   return 1
@@ -31,6 +31,8 @@ else
 fi
 cp -a "$DG"/lib/libdrawgui.so* "$DG"/lib/libdrawgui_js.so* "$OUT/lib/"
 cp -a "$MP"/lib/libmpv.so* "$OUT/lib/"
+# libmmpv's Linux video package bundles libdisplay-info (sonames differ across distros)
+for f in "$MP"/lib/libdisplay-info.so*; do [ -e "$f" ] && cp -a "$f" "$OUT/lib/"; done
 cp -aL "$SDL/libSDL3.so.0" "$OUT/lib/libSDL3.so.0"
 chmod 755 "$OUT"/lib/*.so.*
 cp -a "$MP"/LICENSES/. "$OUT/LICENSES/"
@@ -38,7 +40,8 @@ cp "$ROOT/LICENSE" "$OUT/LICENSES/mmplayer_LICENSE"
 if [ -f "$DG/LICENSE" ]; then cp "$DG/LICENSE" "$OUT/LICENSES/drawgui_LICENSE"; fi
 [ -f "$DG/share/drawgui/licenses/quickjs-ng_LICENSE" ] && cp "$DG/share/drawgui/licenses/quickjs-ng_LICENSE" "$OUT/LICENSES/quickjs-ng_LICENSE"
 [ -f "$DG/LICENSE_SKIA" ] && cp "$DG/LICENSE_SKIA" "$OUT/LICENSES/skia_LICENSE"
-for f in "$SDL"/../share/licenses/*/LICENSE.txt "$SDL"/../LICENSE.txt; do
+for f in "$SDL"/../share/licenses/*/LICENSE.txt "$SDL"/../LICENSE.txt \
+         "$SDL"/../../share/licenses/*/LICENSE.txt "$SDL"/../../share/doc/*/copyright; do
   [ -f "$f" ] && { cp "$f" "$OUT/LICENSES/SDL3_LICENSE.txt"; break; }
 done
 mkdir -p "$OUT/bin/themes"
