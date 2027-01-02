@@ -131,9 +131,13 @@ jobs:
           tar -xzf mmplayer-linux-x64.tar.gz
           cd mmplayer-linux-x64
           echo "--- ldd check ---"
-          if LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libdrawgui.so.0 lib/libdrawgui_js.so.0 \
-              lib/libmpv.so.2 lib/libSDL3.so.0 lib/libdisplay-info.so.* \
-              | grep 'not found'; then echo "missing shared libraries"; exit 1; fi
+          # run.sh and libmpv's $ORIGIN runpath must find the bundled libSDL3 and
+          # libdisplay-info without LD_LIBRARY_PATH (soname drift across distros).
+          if { ldd bin/mmplayer; ldd lib/libmpv.so.2; } | grep 'not found'; then
+            echo "missing shared libraries"; exit 1
+          fi
+          ldd lib/libmpv.so.2 | grep 'libdisplay-info.*=>.*/libdisplay-info' >/dev/null \
+            || { echo "libmpv did not resolve the bundled libdisplay-info"; exit 1; }
           echo "--- libraries ---"
           LD_LIBRARY_PATH=lib ldd bin/mmplayer lib/libmpv.so.2 | sed -n '1,80p'
           export HOME=$(mktemp -d) XDG_RUNTIME_DIR=$(mktemp -d)
