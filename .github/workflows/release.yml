@@ -101,9 +101,16 @@ jobs:
           apt-get update
           # Prefer the first package that is an installable candidate (a name can be a
           # virtual package on newer Ubuntu, e.g. libasound2 -> libasound2t64).
+          # Note: `grep -q` would feed `apt-cache` enough output to SIGPIPE, and
+          # `pipefail` would then treat the candidate as missing.
           pick() {
+            local p out
             for p in "$@"; do
-              if apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [^ (]'; then echo "$p"; return 0; fi
+              out=$(apt-cache policy "$p" 2>/dev/null || true)
+              case "$out" in
+                *"Candidate: ("*) ;;
+                *"Candidate: "*) echo "$p"; return 0 ;;
+              esac
             done
             return 1
           }
