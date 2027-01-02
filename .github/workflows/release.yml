@@ -241,8 +241,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           PRE=""; case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "mmplayer $GITHUB_REF_NAME" \
-            $PRE --notes-file notes.md artifacts/mmplayer-* artifacts/SHA256SUMS
+          # Re-running a tag (e.g. re-tagged after a packaging fix): update the existing
+          # release in place instead of failing with "already exists".
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "mmplayer $GITHUB_REF_NAME" $PRE --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber artifacts/mmplayer-* artifacts/SHA256SUMS
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "mmplayer $GITHUB_REF_NAME" \
+              $PRE --notes-file notes.md artifacts/mmplayer-* artifacts/SHA256SUMS
+          fi
       - name: Dry run output
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
