@@ -1,6 +1,6 @@
 # mmplayer 现状
 
-v1.5.0（drawgui v0.6.6 ABI 0.47，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
+v1.6.0（drawgui v0.6.6 ABI 0.47，libmmpv v0.1.4；TS + JSX），架构与模块见 `docs/rewrite.md`。
 
 ## 已有功能
 - 文件夹扫描（增量）、标签缓存、媒体库（全部 / 音乐 / 视频筛选，音乐页歌手下拉，文件夹分组，“类型”列）、用户歌单。
@@ -22,7 +22,7 @@ v1.5.0（drawgui v0.6.6 ABI 0.47，libmmpv v0.1.4；TS + JSX），架构与模�
 - 不改 drawgui；缺口记录后最小绕过。
 
 ## 视频 GPU 零拷贝（方案 A：已实现，2027-01）
-状态：**已实现**（分支 `feat/gpu-video`）。drawgui 侧 = `feat/gpu-present` 的 GL 纹理接缝
+状态：**已实现**（已合入 main）。drawgui 侧 = `feat/gpu-present` 的 GL 纹理接缝
 （ABI 0.47：`dg_node_set_image_gl_texture` / `dg_window_gl_info` / `dg_gl_get_proc_address`，
 本地构建经 `MMPLAYER_DRAWGUI_LOCAL=/tmp/opencode/dgprefix`，CMake 检查 ABI ≥ 0.47）；
 mmplayer 侧 = `mod_mpv` 的 "gl" 渲染后端 + `video.ts` 的决策/回退。用户可见行为与

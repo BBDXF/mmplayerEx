@@ -105,28 +105,28 @@ jobs:
           cd ..
           cat > notes.md <<'NOTES'
           ## 中文
-          - **音乐 + 视频播放器**：侧栏「全部 / 音乐 / 视频」筛选、类型列、音乐页歌手下拉、默认音乐/视频封面图标；行右键菜单（播放 / 加入歌单 / 详细信息），在线条目的详细信息含插件、条目、画质与流信息。
-          - **视频与全屏**：真正的窗口全屏（Esc 退出且不中断播放），画面按节点大小渲染（≤1080p，更清晰）；音频页也支持全屏。
-          - **在线视频**：在线页分类（音乐 / 视频 / 歌词）→ 来源插件 → 推荐 / 搜索；视频插件条目按视频播放（画面 + 独立音轨 `audioUrl`），播放栏与全屏条上有画质 / 音质按钮，切换后在当前位置重新加载。
-          - **播放队列弹窗**：播放栏的队列按钮弹出可滚动列表，高亮当前曲目，点击即切换。
-          - **侧栏**：媒体库 / 播放 / 在线 / 歌单分组，加标题与分割线；文件夹页头部更紧凑。
-          - **插件**：类型化 ID（`mm.music.* / mm.video.* / mm.lyrics.*`，旧 ID 自动迁移），插件页按类型排序并可从“官方插件仓库”一键安装；插件规范与示例见 <https://github.com/BBDXF/mmplayer-plugins>。
-          - **WSL**：没有文件对话框后端时“添加文件夹”回退为输入路径；文档补充了 zenity 与运行库说明。
-          - **修复**：表格行右键菜单无响应（依赖 drawgui v0.6.5 的修复）。
-          - 基于 drawgui v0.6.5（ABI 0.46）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
+          - **视频 GPU 渲染路径**：基于 drawgui v0.6.6 的 GL 呈现器（Skia Ganesh，OpenGL/GLES），mpv 通过 OpenGL render API 渲染到纹理再由 drawgui 在 GPU 上采样，视频帧不再每帧 CPU 拷贝；任一 GL 环节失败自动回退 CPU，播放位置与音频不中断。
+          - **渲染设置**：`config.json` 新增 `videoRenderer`（`auto` / `gpu` / `cpu`，默认 `auto`），环境变量 `MMPLAYER_VIDEO_RENDERER` 可覆盖；设置页「播放与窗口」新增自动 / GPU / CPU 选项并显示当前路径与回退原因；“关于”诊断信息包含渲染路径与 hwdec 模式。
+          - **drawgui v0.6.6（ABI 0.47）**：新增 GPU presenter（失败回退 CPU）与 GL 纹理节点接口；修复 CJK 回退字形上下被裁剪。
+          - **在线页改版**：视频剧集通过详情页选择线路与剧集；分类改为常显 chips；支持 `getLines` 线路与自动切换线路、`getSources` 选择来源插件；分类 chip 选中状态刷新修复。
+          - **换源**：对同一歌曲 / 视频 / 直播搜索其他插件与来源并仅替换本次播放；支持插件 `getSearchSeeds`（规范 v3.1）生成额外搜索词。
+          - **Hub 插件**：支持 `type: "hub"` 与按函数白名单隔离的 `plugins` 桥接（`list` / `call` 单跳同步调用）；在线页增加 hub 首页（`getHome` 分区与 `homeAction` 指令）与跨来源聚合搜索；`plugins.list()` 返回目标插件能力列表。
+          - **插件 HTTP**：响应自动转 UTF-8（BOM > Content-Type charset > 合法 UTF-8 透传 > meta 嗅探；`opts.encoding` 可强制），支持 GBK / GB18030 / BIG5 等站点；错误级别插件日志同时输出到 `dbg()`。
+          - **修复**：hub 模式下粘贴链接优先走 `resolveUrl`、未识别的 `homeAction` 给出提示等。
+          - 基于 drawgui v0.6.6（ABI 0.47）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
 
           发布包不含插件（见 `docs/plugins.zh-CN.md`）；插件可能调用第三方非官方接口，使用风险与合规由你自行负责。校验：`SHA256SUMS`。
 
           ## English
-          - **Music + video player**: sidebar All / Music / Video filters, a type column, an artist dropdown on the music page, default music / video cover glyphs; row right-click menu (play / add to playlist / details) — details of online items include plugin, item, quality and stream facts.
-          - **Video and fullscreen**: real window fullscreen (Esc leaves it without stopping playback), frames rendered at the surface size (≤1080p, sharper); the audio view goes fullscreen too.
-          - **Online video**: online page categories (music / video / lyrics) → source plugin → recommendations / search; video-plugin items play as video (picture + separate audio stream `audioUrl`), with a quality button in the player bar and the fullscreen bar that reloads at the current position.
-          - **Queue popup**: the player bar's queue button opens a scrollable list with the playing entry highlighted; click to switch.
-          - **Sidebar**: library / playback / online / playlists grouped with titles and dividers; a more compact folders page header.
-          - **Plugins**: typed ids (`mm.music.* / mm.video.* / mm.lyrics.*`, old ids migrate automatically), the Plugins page sorts by type and installs from the "official plugin repository" in one click; spec and examples: <https://github.com/BBDXF/mmplayer-plugins>.
-          - **WSL**: without a file-dialog backend "Add folder" falls back to typing a path; docs now cover zenity and runtime libraries.
-          - **Fix**: right-click on table rows did nothing (needs the drawgui v0.6.5 fix).
-          - Built on drawgui v0.6.5 (ABI 0.46) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
+          - **Video GPU render path**: built on drawgui v0.6.6's GL presenter (Skia Ganesh, OpenGL/GLES); mpv renders through the OpenGL render API into a texture that drawgui samples on the GPU, removing the per-frame CPU copy. Any GL step failing falls back to the CPU path automatically without interrupting audio or losing the playback position.
+          - **Renderer settings**: `config.json` gains `videoRenderer` (`auto` / `gpu` / `cpu`, default `auto`); the `MMPLAYER_VIDEO_RENDERER` environment variable overrides it. Settings → Playback & window has Auto / GPU / CPU chips and shows the active path and fallback reason; About diagnostics include the active renderer and hwdec mode.
+          - **drawgui v0.6.6 (ABI 0.47)**: GPU presenter (with CPU fallback) and GL texture node API; fixes clipped top/bottom CJK fallback glyphs.
+          - **Online page rework**: video series open a detail page to pick line and episode; category chips are always visible; `getLines` line selection with automatic fall-through and `getSources` plugin source picker; fixed category chip selected-state re-rendering.
+          - **Source switching (换源)**: search the same item in other plugins and sources and swap for this play only; plugins can implement `getSearchSeeds` (spec v3.1) for extra search queries.
+          - **Hub plugins**: `type: "hub"` with a function-whitelisted `plugins` bridge (`list` / `call` one-hop synchronous calls); the online page shows a hub homepage (`getHome` sections and `homeAction` directives) and cross-source aggregated search; `plugins.list()` now returns each target's capabilities.
+          - **Plugin HTTP**: responses are auto-converted to UTF-8 (BOM > Content-Type charset > valid UTF-8 passthrough > meta sniff; `opts.encoding` forces one), enabling GBK / GB18030 / BIG5 sites; error-level plugin log lines also go to `dbg()`.
+          - **Fixes**: pasted links in hub mode resolve through `resolveUrl` first; unrecognized `homeAction` directives show a message, among other hub UX fixes.
+          - Built on drawgui v0.6.6 (ABI 0.47) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
 
           The packages ship no plugins (see `docs/plugins.md`); plugins may call unofficial third-party APIs; use and compliance are your responsibility. Checksums: `SHA256SUMS`.
 

@@ -3,7 +3,7 @@
 [English](README.md)
 
 便携桌面音乐 + 视频播放器：[drawgui](https://github.com/BBDXF/drawgui) 界面 + QuickJS（JS 应用逻辑）+ libmpv（[libmmpv](https://github.com/BBDXF/libmmpv)）。
-状态：**v1.5.0**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
+状态：**v1.6.0**，见 [docs/plan.md](docs/plan.md)。许可证：MIT。
 
 ## 功能
 - 本地**音乐与视频**库：多文件夹、增量扫描、标签/封面/时长缓存；侧栏 全部 / 音乐 / 视频 筛选（音乐页另有歌手下拉）、文件夹分组、歌单；“类型”列标记音频 / 视频（封面位置在真实图片加载前显示默认的音乐 / 视频图标）；行上右键：播放 / 加入歌单 / 详细信息（标签、文件信息，已加载曲目还有编码 / 码率 / 分辨率）；播放队列与四种播放模式；搜索（支持拼音与首字母）。
