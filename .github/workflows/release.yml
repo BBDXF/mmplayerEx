@@ -203,32 +203,22 @@ jobs:
           sha256sum mmplayer-* > SHA256SUMS
           cat SHA256SUMS
           cd ..
-          cat > notes.md <<'NOTES'
+          cat > notes.md <<'NOTES' | sed 's/^          //'
           ## 中文
-          - **视频 GPU 渲染路径**：基于 drawgui v0.6.6 的 GL 呈现器（Skia Ganesh，OpenGL/GLES），mpv 通过 OpenGL render API 渲染到纹理再由 drawgui 在 GPU 上采样，视频帧不再每帧 CPU 拷贝；任一 GL 环节失败自动回退 CPU，播放位置与音频不中断。
-          - **渲染设置**：`config.json` 新增 `videoRenderer`（`auto` / `gpu` / `cpu`，默认 `auto`），环境变量 `MMPLAYER_VIDEO_RENDERER` 可覆盖；设置页「播放与窗口」新增自动 / GPU / CPU 选项并显示当前路径与回退原因；“关于”诊断信息包含渲染路径与 hwdec 模式。
-          - **drawgui v0.6.6（ABI 0.47）**：新增 GPU presenter（失败回退 CPU）与 GL 纹理节点接口；修复 CJK 回退字形上下被裁剪。
-          - **在线页改版**：视频剧集通过详情页选择线路与剧集；分类改为常显 chips；支持 `getLines` 线路与自动切换线路、`getSources` 选择来源插件；分类 chip 选中状态刷新修复。
-          - **换源**：对同一歌曲 / 视频 / 直播搜索其他插件与来源并仅替换本次播放；支持插件 `getSearchSeeds`（规范 v3.1）生成额外搜索词。
-          - **Hub 插件**：支持 `type: "hub"` 与按函数白名单隔离的 `plugins` 桥接（`list` / `call` 单跳同步调用）；在线页增加 hub 首页（`getHome` 分区与 `homeAction` 指令）与跨来源聚合搜索；`plugins.list()` 返回目标插件能力列表。
-          - **插件 HTTP**：响应自动转 UTF-8（BOM > Content-Type charset > 合法 UTF-8 透传 > meta 嗅探；`opts.encoding` 可强制），支持 GBK / GB18030 / BIG5 等站点；错误级别插件日志同时输出到 `dbg()`。
-          - **修复**：hub 模式下粘贴链接优先走 `resolveUrl`、未识别的 `homeAction` 给出提示等。
-          - 基于 drawgui v0.6.6（ABI 0.47）+ libmmpv video v0.1.4（mpv 内建网络 + VA-API）。不支持 macOS。
-
-          发布包不含插件（见 `docs/plugins.zh-CN.md`）；插件可能调用第三方非官方接口，使用风险与合规由你自行负责。校验：`SHA256SUMS`。
+          - **Linux 包兼容性**：Linux x64 包改为在 **Debian 12（glibc 2.36）** 上构建，可运行于 Debian 12/13、Ubuntu 24.04+、Arch 等现代 glibc 发行版（Ubuntu 22.04 为 glibc 2.35，不支持）。
+          - **SDL3 自编译**：CI 从固定版本源码（SDL3 3.4.22，校验 SHA256）编译 SDL3 并随包附带 `lib/libSDL3.so.0`，不再依赖构建机系统包。
+          - **libdisplay-info soname 兼容**：libmmpv v0.1.5 的 Linux video 包附带自己构建的 `libdisplay-info.so.1`（各发行版 soname 不同：Debian 12/Ubuntu 24.04 为 .so.1、较新发行版为 .so.2/.so.3），libmpv 通过 `$ORIGIN` RUNPATH 查找，无需系统安装 libdisplay-info；mmplayer 包同样把它打进 `lib/`。
+          - **依赖更新**：drawgui v0.6.7（同 ABI 0.47，Debian 12 基线）、libmmpv v0.1.5（mpv v0.42.0 + FFmpeg n9.1，含 EGL 零拷贝 VA-API，Debian 12 基线）、libskia2 0.1.2（Linux 静态库在 Debian 12 上构建）。
+          - **发布前验证**：发布工作流在 Debian 12、Ubuntu 24.04、Debian 13 容器中检查 `ldd` 无缺失库并以无头模式启动程序，全部通过后才发布。
+          - 功能与 v1.6.0 相同（GPU 渲染路径、在线页、Hub 插件、换源、插件 HTTP 编码转换等）。发布包不含插件（见 `docs/plugins.zh-CN.md`）；校验：`SHA256SUMS`。
 
           ## English
-          - **Video GPU render path**: built on drawgui v0.6.6's GL presenter (Skia Ganesh, OpenGL/GLES); mpv renders through the OpenGL render API into a texture that drawgui samples on the GPU, removing the per-frame CPU copy. Any GL step failing falls back to the CPU path automatically without interrupting audio or losing the playback position.
-          - **Renderer settings**: `config.json` gains `videoRenderer` (`auto` / `gpu` / `cpu`, default `auto`); the `MMPLAYER_VIDEO_RENDERER` environment variable overrides it. Settings → Playback & window has Auto / GPU / CPU chips and shows the active path and fallback reason; About diagnostics include the active renderer and hwdec mode.
-          - **drawgui v0.6.6 (ABI 0.47)**: GPU presenter (with CPU fallback) and GL texture node API; fixes clipped top/bottom CJK fallback glyphs.
-          - **Online page rework**: video series open a detail page to pick line and episode; category chips are always visible; `getLines` line selection with automatic fall-through and `getSources` plugin source picker; fixed category chip selected-state re-rendering.
-          - **Source switching (换源)**: search the same item in other plugins and sources and swap for this play only; plugins can implement `getSearchSeeds` (spec v3.1) for extra search queries.
-          - **Hub plugins**: `type: "hub"` with a function-whitelisted `plugins` bridge (`list` / `call` one-hop synchronous calls); the online page shows a hub homepage (`getHome` sections and `homeAction` directives) and cross-source aggregated search; `plugins.list()` now returns each target's capabilities.
-          - **Plugin HTTP**: responses are auto-converted to UTF-8 (BOM > Content-Type charset > valid UTF-8 passthrough > meta sniff; `opts.encoding` forces one), enabling GBK / GB18030 / BIG5 sites; error-level plugin log lines also go to `dbg()`.
-          - **Fixes**: pasted links in hub mode resolve through `resolveUrl` first; unrecognized `homeAction` directives show a message, among other hub UX fixes.
-          - Built on drawgui v0.6.6 (ABI 0.47) + libmmpv video v0.1.4 (mpv with built-in networking + VA-API). No macOS support.
-
-          The packages ship no plugins (see `docs/plugins.md`); plugins may call unofficial third-party APIs; use and compliance are your responsibility. Checksums: `SHA256SUMS`.
+          - **Linux package compatibility**: the Linux x64 package is now built on **Debian 12 (glibc 2.36)** and runs on Debian 12/13, Ubuntu 24.04+, Arch and other modern glibc distros (Ubuntu 22.04 ships glibc 2.35 and is not supported).
+          - **SDL3 built from source**: CI compiles SDL3 3.4.22 from a pinned, SHA256-verified source tarball and bundles `lib/libSDL3.so.0`; no distro SDL3 package is needed.
+          - **libdisplay-info soname compatibility**: libmmpv v0.1.5's Linux video package ships its own `libdisplay-info.so.1` (sonames differ across distros: .so.1 on Debian 12 / Ubuntu 24.04, .so.2/.so.3 on newer ones) and libmpv finds it through a `$ORIGIN` RUNPATH, so no system libdisplay-info is required; the mmplayer package ships it in `lib/` as well.
+          - **Dependency updates**: drawgui v0.6.7 (same ABI 0.47, Debian 12 baseline), libmmpv v0.1.5 (mpv v0.42.0 + FFmpeg n9.1, EGL zero-copy VA-API, Debian 12 baseline), libskia2 0.1.2 (Linux archives built on Debian 12).
+          - **Pre-release checks**: the workflow verifies `ldd` has no missing libraries and starts the app headless in Debian 12, Ubuntu 24.04 and Debian 13 containers before publishing.
+          - Features are unchanged from v1.6.0 (GPU render path, online page, hub plugins, source switching, plugin HTTP encoding conversion, etc.). The packages ship no plugins (see `docs/plugins.md`); checksums: `SHA256SUMS`.
 
           NOTES
       - name: Create release
