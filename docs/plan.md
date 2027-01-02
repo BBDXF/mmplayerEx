@@ -37,7 +37,7 @@ mmplayer 侧 = `mod_mpv` 的 "gl" 渲染后端 + `video.ts` 的决策/回退。�
 - `mpv.renderVideoFrameGL({w,h})`：渲染一帧进 FBO 背衬的 RGBA8 纹理（mod_mpv 持有，
   入口点全部经 `dg_gl_get_proc_address` 加载，drawgui 只借用不删除）；仅当
   `MPV_RENDER_UPDATE_FRAME` 才渲染，每次渲染后 `report_swap`；JS 以
-  `DG_GL_ORIGIN_BOTTOM_LEFT` 推送纹理名（mpv 自底向上渲染，不翻转）。
+  `DG_GL_ORIGIN_TOP_LEFT` 推送纹理名（mpv 不带 FLIP_Y 时首行即画面顶部；用 BOTTOM_LEFT 会上下颠倒）。
 - 回退设计（video.ts）：设置 `videoRenderer` auto|gpu|cpu（env `MMPLAYER_VIDEO_RENDERER`
   优先）；窗口报告 GL 渲染器且 ctx 就绪才尝试。任一失败（CPU 呈现器 / 创建 / 渲染 /
   推送错误 / `renderer_changed` GL→CPU 降级）→ 一行日志 + 本会话永久 SW：先

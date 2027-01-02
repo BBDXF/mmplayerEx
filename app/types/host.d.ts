@@ -16,7 +16,7 @@ declare module "mpv" {
    * {ok: true, backend} | {ok: false, error} */
   export function setRenderBackend(mode: "gl" | "sw"): { ok: boolean; backend?: string; error?: string; sw_restore_failed?: boolean };
   /** one GL-rendered frame: {frame: true, tex, w, h} (hand `tex` to
-   * dg_node_set_image_gl_texture with DG_GL_ORIGIN_BOTTOM_LEFT), or {frame: false} when
+   * dg_node_set_image_gl_texture with DG_GL_ORIGIN_TOP_LEFT), or {frame: false} when
    * no new frame is ready (the texture keeps the last one - no re-push needed) */
   export function renderVideoFrameGL(o: { w: number; h: number }): { frame: true; tex: number; w: number; h: number } | { frame: false; error?: string };
   /** the active render backend: "gl" | "sw" | null when none is created */

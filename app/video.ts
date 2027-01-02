@@ -446,8 +446,8 @@ export function create(host: VideoHost): VideoUi {
       return; // no new frame: the texture keeps the last one, nothing to re-push
     }
     // Hand the texture to drawgui (it borrows it; mod_mpv owns deletion) - re-pushing the
-    // same id re-wraps cheaply. BOTTOM_LEFT: mpv renders bottom-up (no FLIP_Y on render).
-    const r = dg.dg_node_set_image_gl_texture(node.handle, f.tex, f.w, f.h, K.DG_GL_ORIGIN_BOTTOM_LEFT);
+    // same id re-wraps cheaply. TOP_LEFT: without FLIP_Y mpv renders "normally" (first memory row = top of the picture; FLIP_Y is for the default framebuffer).
+    const r = dg.dg_node_set_image_gl_texture(node.handle, f.tex, f.w, f.h, K.DG_GL_ORIGIN_TOP_LEFT);
     if (r < 0) toSw("dg_node_set_image_gl_texture: " + dg.dg_last_error());
     else if (!glFrameLogged) {
       glFrameLogged = true;

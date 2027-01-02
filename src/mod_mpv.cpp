@@ -1064,7 +1064,7 @@ JSValue js_set_render_backend(JSContext* ctx, JSValueConst, int argc, JSValueCon
 // mpv.renderVideoFrameGL({w,h}) -> {frame:true, tex, w, h} | {frame:false, error?}
 // One GL-rendered frame: mpv renders into the FBO-backed texture (created/recreated at
 // the requested size) and JS hands `tex` to dg_node_set_image_gl_texture() with
-// DG_GL_ORIGIN_BOTTOM_LEFT (mpv renders bottom-left-first). Only renders when
+// DG_GL_ORIGIN_TOP_LEFT (mpv renders "normally": first row = top; the image was upside down with BOTTOM_LEFT). Only renders when
 // mpv_render_context_update() reports MPV_RENDER_UPDATE_FRAME; without a new frame the
 // texture keeps the last one, so {frame:false} needs no re-push. Same in-band error
 // convention as the SW path (JS_ThrowInternalError is uncatchable in quickjs-ng 0.18).
