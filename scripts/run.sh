@@ -3,14 +3,14 @@
 # usage: ./run.sh [music-folder]
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 export LD_LIBRARY_PATH="$HERE/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-miss="$({ ldd "$HERE/bin/mmplayer"; ldd "$HERE/lib/libmpv.so.2"; ldd "$HERE/lib/libdrawgui.so.0"; ldd "$HERE/lib/libdrawgui_js.so.0"; } 2>/dev/null | awk '/not found/{print $1}' | sort -u)"
+miss="$({ ldd "$HERE/bin/mmplayer"; for f in "$HERE"/lib/lib*.so*; do [ -e "$f" ] && ldd "$f"; done; } 2>/dev/null | awk '/not found/{print $1}' | sort -u)"
 if [ -n "$miss" ]; then
   echo "mmplayer: missing shared libraries:" >&2
   echo "$miss" | sed 's/^/  /' >&2
-  if echo "$miss" | grep -qE 'libpulse|libpipewire|libSDL3|libdecor'; then
+  if echo "$miss" | grep -qE 'libpulse|libpipewire|libGL|libdecor|libva'; then
     echo >&2
-    echo "Arch Linux fix (run yourself):  sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl" >&2
-    echo "Debian/Ubuntu (names vary):    sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl" >&2
+    echo "Arch Linux fix (run yourself):  sudo pacman -S --needed libgl libdecor libpulse pipewire alsa-lib libva libva-mesa-driver curl" >&2
+    echo "Debian/Ubuntu (names vary):    sudo apt install libgl1 libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 libva2 libva-drm2 curl" >&2
   else
     echo "Install the packages providing the libraries above, then retry." >&2
   fi

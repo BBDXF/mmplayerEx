@@ -4,7 +4,7 @@ Run:      ./run.sh ~/Music        (folder optional; otherwise click "Open folder
 Missing libs? On Arch:  sudo pacman -S --needed sdl3 libdecor libpulse pipewire alsa-lib curl
 On Debian/Ubuntu (names vary):  sudo apt install libdecor-0-0 libpulse0 libpipewire-0.3-0 libasound2 curl
 WSL: also  sudo apt install zenity  (native folder dialog for "Add folder").
-(libSDL3 is bundled in lib/, but the system package is fine too.)
+(libSDL3 and libdisplay-info are bundled in lib/; libGL / libva / libpulse / libpipewire / libasound / libcurl / libdecor come from the system.)
 Needs also: alsa-lib, curl (system).
 Licenses: LICENSES/ (mmplayer MIT; libmpv/FFmpeg LGPL - dynamically loaded; drawgui MIT; SDL3 zlib).
 
